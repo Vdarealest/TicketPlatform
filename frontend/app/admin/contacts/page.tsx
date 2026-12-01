@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import api, { apiErrorMessage } from '../../../lib/api';
+import { useTranslation, fmt } from '../../../lib/i18n';
 
 interface ContactMsg {
   id: number;
@@ -20,19 +21,20 @@ function fmtDate(d: string) {
   });
 }
 
-function fmtRelative(d: string) {
+function fmtRelative(d: string, t: Record<string, string>) {
   const diff = Date.now() - new Date(d).getTime();
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'Vừa xong';
-  if (mins < 60) return `${mins} phút trước`;
+  if (mins < 1) return t.ad_ct_just_now;
+  if (mins < 60) return fmt(t.ad_ct_minutes_ago, { n: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} giờ trước`;
+  if (hours < 24) return fmt(t.ad_ct_hours_ago, { n: hours });
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} ngày trước`;
+  if (days < 30) return fmt(t.ad_ct_days_ago, { n: days });
   return fmtDate(d);
 }
 
 function ReplyForm({ contactId, status, onSent }: { contactId: number; status: string; onSent: () => void }) {
+  const { t } = useTranslation();
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -43,11 +45,11 @@ function ReplyForm({ contactId, status, onSent }: { contactId: number; status: s
     setResult(null);
     try {
       await api.post(`/contact/${contactId}/reply`, { message: reply });
-      setResult({ ok: true, text: 'Đã gửi phản hồi thành công!' });
+      setResult({ ok: true, text: t.ad_ct_reply_sent });
       setReply('');
       onSent();
     } catch (err) {
-      setResult({ ok: false, text: apiErrorMessage(err, 'Gửi thất bại.') });
+      setResult({ ok: false, text: apiErrorMessage(err, t.ad_ct_reply_failed) });
     } finally {
       setSending(false);
     }
@@ -56,11 +58,11 @@ function ReplyForm({ contactId, status, onSent }: { contactId: number; status: s
   return (
     <div className="acm-reply">
       {status === 'REPLIED' && !result && (
-        <p className="acm-reply__sent">Đã trả lời tin nhắn này.</p>
+        <p className="acm-reply__sent">{t.ad_ct_already_replied}</p>
       )}
       <textarea
         className="acm-reply__input"
-        placeholder="Nhập nội dung phản hồi..."
+        placeholder={t.ad_ct_reply_ph}
         value={reply}
         onChange={(e) => setReply(e.target.value)}
         rows={3}
@@ -71,13 +73,14 @@ function ReplyForm({ contactId, status, onSent }: { contactId: number; status: s
         </p>
       )}
       <button className="admin-btn admin-btn--primary" onClick={handleSend} disabled={sending || !reply.trim()}>
-        {sending ? 'Đang gửi...' : 'Gửi phản hồi'}
+        {sending ? t.ad_ct_sending : t.ad_ct_send}
       </button>
     </div>
   );
 }
 
 export default function AdminContacts() {
+  const { t } = useTranslation();
   const [messages, setMessages] = useState<ContactMsg[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<ContactMsg | null>(null);
@@ -111,15 +114,15 @@ export default function AdminContacts() {
     <div>
       <div className="admin-page-header">
         <h1 className="admin-page-title">
-          Tin nhắn liên hệ
+          {t.ad_ct_title}
           {pendingCount > 0 && (
-            <span className="acm-badge">{pendingCount} mới</span>
+            <span className="acm-badge">{fmt(t.ad_ct_new_count, { n: pendingCount })}</span>
           )}
         </h1>
       </div>
 
       {messages.length === 0 ? (
-        <div className="admin-empty">Chưa có tin nhắn nào.</div>
+        <div className="admin-empty">{t.ad_ct_empty}</div>
       ) : (
         <div className="acm-layout">
           {/* List */}
@@ -135,7 +138,7 @@ export default function AdminContacts() {
               >
                 <div className="acm-item__top">
                   <span className="acm-item__name">{m.name}</span>
-                  <span className="acm-item__time">{fmtRelative(m.createdAt)}</span>
+                  <span className="acm-item__time">{fmtRelative(m.createdAt, t)}</span>
                 </div>
                 <span className="acm-item__subject">{m.subject}</span>
                 <span className="acm-item__preview">{m.message.slice(0, 80)}{m.message.length > 80 ? '...' : ''}</span>
@@ -150,16 +153,16 @@ export default function AdminContacts() {
                 <div className="acm-detail__header">
                   <h2 className="acm-detail__subject">{selected.subject}</h2>
                   <span className={`acm-status acm-status--${selected.status.toLowerCase()}`}>
-                    {selected.status === 'PENDING' ? 'Chưa đọc' : selected.status === 'REPLIED' ? 'Đã trả lời' : 'Đã đọc'}
+                    {selected.status === 'PENDING' ? t.ad_ct_unread : selected.status === 'REPLIED' ? t.ad_ct_replied : t.ad_ct_read}
                   </span>
                 </div>
                 <div className="acm-detail__meta">
                   <div className="acm-detail__meta-row">
-                    <span className="acm-detail__label">Từ</span>
+                    <span className="acm-detail__label">{t.ad_ct_from}</span>
                     <span className="acm-detail__value">{selected.name} ({selected.email})</span>
                   </div>
                   <div className="acm-detail__meta-row">
-                    <span className="acm-detail__label">Ngày</span>
+                    <span className="acm-detail__label">{t.ad_ct_date}</span>
                     <span className="acm-detail__value">{fmtDate(selected.createdAt)}</span>
                   </div>
                 </div>
@@ -181,7 +184,7 @@ export default function AdminContacts() {
                   <rect x="6" y="10" width="36" height="28" rx="4" stroke="currentColor" strokeWidth="2" />
                   <path d="M6 16l18 12 18-12" stroke="currentColor" strokeWidth="2" />
                 </svg>
-                <p>Chọn tin nhắn để xem chi tiết</p>
+                <p>{t.ad_ct_pick}</p>
               </div>
             )}
           </div>

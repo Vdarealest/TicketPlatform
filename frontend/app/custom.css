@@ -6277,6 +6277,15 @@ button.tsp-error__link {
   z-index: 200;
   animation: nd-appear 0.15s ease both;
 }
+
+/* In the admin sidebar the picker sits at the bottom of a full-height column,
+   so its menu opens upward and to the right instead of down. */
+.adm-sidebar .lang-dropdown {
+  top: auto;
+  bottom: calc(100% + 6px);
+  right: auto;
+  left: 0;
+}
 .lang-option {
   display: flex;
   align-items: center;

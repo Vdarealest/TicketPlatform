@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import api, { apiErrorMessage } from '../../../lib/api';
 import { formatCurrencyVND } from '../../../lib/format';
+import { useTranslation, fmt, type TranslationKey } from '../../../lib/i18n';
 
 interface UserItem {
   id: number;
@@ -32,12 +33,19 @@ interface UserDetailData {
   }[];
 }
 
-const STATUS_LABEL: Record<string, string> = { HOLD: 'Đang giữ', CONFIRMED: 'Đã thanh toán', EXPIRED: 'Hết hạn', CANCELLED: 'Đã hủy' };
+const STATUS_KEY: Record<string, TranslationKey> = {
+  HOLD: 'ad_st_hold',
+  CONFIRMED: 'ad_st_confirmed',
+  EXPIRED: 'ad_st_expired',
+  CANCELLED: 'ad_st_cancelled',
+};
 const STATUS_DOT: Record<string, string> = { HOLD: '#f59e0b', CONFIRMED: '#10b981', EXPIRED: '#a1a1aa', CANCELLED: '#ef4444' };
 
 const EMPTY_ADMIN = { email: '', password: '', phone: '', role: 'ADMIN' };
 
 export default function AdminUsers() {
+  const { t } = useTranslation();
+  const statusLabel = (s: string) => (STATUS_KEY[s] ? t[STATUS_KEY[s]] : s);
   const [users, setUsers] = useState<UserItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -108,7 +116,7 @@ export default function AdminUsers() {
         if (password) body.adminPassword = password;
         await api.put(`/admin/users/${editingUser.id}`, body);
       } else {
-        if (!form.email || !form.password) { setError('Email và mật khẩu là bắt buộc.'); setSaving(false); return; }
+        if (!form.email || !form.password) { setError(t.ad_us_credentials_required); setSaving(false); return; }
         await api.post('/admin/users', {
           email: form.email,
           password: form.password,
@@ -121,7 +129,7 @@ export default function AdminUsers() {
       setConfirmAction(null);
       load();
     } catch (e) {
-      const msg = apiErrorMessage(e, 'Có lỗi xảy ra.');
+      const msg = apiErrorMessage(e, t.ad_generic_error);
       if (confirmAction) setConfirmError(msg);
       else setError(msg);
     } finally {
@@ -146,7 +154,7 @@ export default function AdminUsers() {
   };
 
   const handleConfirm = async () => {
-    if (!adminPassword) { setConfirmError('Vui lòng nhập mật khẩu.'); return; }
+    if (!adminPassword) { setConfirmError(t.ad_us_password_required); return; }
     setConfirming(true);
     setConfirmError('');
     try {
@@ -158,7 +166,7 @@ export default function AdminUsers() {
         await handleSave(adminPassword);
       }
     } catch (e) {
-      setConfirmError(apiErrorMessage(e, 'Có lỗi xảy ra.'));
+      setConfirmError(apiErrorMessage(e, t.ad_generic_error));
     } finally {
       setConfirming(false);
     }
@@ -169,18 +177,18 @@ export default function AdminUsers() {
   return (
     <>
       <div className="admin-page-header">
-        <h1 className="admin-page-title">Quản lý người dùng</h1>
+        <h1 className="admin-page-title">{t.ad_us_title}</h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-quaternary)' }}>Tổng: {users.length}</span>
+          <span style={{ fontSize: 13, color: 'var(--text-quaternary)' }}>{fmt(t.ad_us_total, { n: users.length })}</span>
           <button className="admin-btn admin-btn--primary" onClick={openCreate}>
             <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-            Thêm Admin
+            {t.ad_us_add_admin}
           </button>
         </div>
       </div>
 
       {users.length === 0 ? (
-        <div className="admin-empty">Chưa có người dùng nào.</div>
+        <div className="admin-empty">{t.ad_us_empty}</div>
       ) : (
         <div className="admin-table-wrap">
           <table className="admin-table">
@@ -188,12 +196,12 @@ export default function AdminUsers() {
               <tr>
                 <th>ID</th>
                 <th>Email</th>
-                <th>SĐT</th>
-                <th>Đăng nhập</th>
+                <th>{t.ad_th_phone}</th>
+                <th>{t.ad_th_signin}</th>
                 <th>Role</th>
-                <th>Ngày tạo</th>
-                <th>Giao dịch</th>
-                <th style={{ textAlign: 'right' }}>Thao tác</th>
+                <th>{t.ad_th_created}</th>
+                <th>{t.ad_th_orders}</th>
+                <th style={{ textAlign: 'right' }}>{t.ad_th_actions}</th>
               </tr>
             </thead>
             <tbody>
@@ -228,9 +236,9 @@ export default function AdminUsers() {
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                      <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openDetail(u.id)}>Chi tiết</button>
-                      <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openEdit(u)}>Sửa</button>
-                      <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDeleteClick(u)}>Xóa</button>
+                      <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openDetail(u.id)}>{t.ad_detail}</button>
+                      <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openEdit(u)}>{t.ad_edit}</button>
+                      <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDeleteClick(u)}>{t.ad_delete}</button>
                     </div>
                   </td>
                 </tr>
@@ -245,7 +253,7 @@ export default function AdminUsers() {
         <div className="admin-modal-overlay" onClick={() => setShowForm(false)}>
           <div className="admin-modal" onClick={(e) => e.stopPropagation()}>
             <div className="admin-modal__header">
-              <h2 className="admin-modal__title">{editingUser ? 'Chỉnh sửa người dùng' : 'Thêm Admin mới'}</h2>
+              <h2 className="admin-modal__title">{editingUser ? t.ad_us_edit_title : t.ad_us_new_title}</h2>
               <button className="admin-modal__close" onClick={() => setShowForm(false)}>
                 <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
               </button>
@@ -264,18 +272,18 @@ export default function AdminUsers() {
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">{editingUser ? 'Mật khẩu mới (để trống nếu không đổi)' : 'Mật khẩu *'}</label>
-              <input className="admin-form-input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={editingUser ? 'Nhập mật khẩu mới...' : 'Tối thiểu 6 ký tự'} />
+              <label className="admin-form-label">{editingUser ? t.ad_us_password_new_label : t.ad_us_password_label}</label>
+              <input className="admin-form-input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={editingUser ? t.ad_us_password_new_ph : t.ad_us_password_min_ph} />
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">Số điện thoại</label>
+              <label className="admin-form-label">{t.ad_us_phone_label}</label>
               <input className="admin-form-input" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0901234567" />
             </div>
 
             {editingUser && (
               <div className="admin-form-group">
-                <label className="admin-form-label">Vai trò</label>
+                <label className="admin-form-label">{t.ad_us_role_label}</label>
                 <select
                   className="admin-form-input"
                   value={form.role}
@@ -291,14 +299,14 @@ export default function AdminUsers() {
             {needsAdminPassword() && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fffbeb', border: '1px solid #fde68a', padding: '10px 14px', borderRadius: 10, marginBottom: 4, fontSize: 12, color: '#92400e' }}>
                 <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01" /><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /></svg>
-                Thao tác này yêu cầu xác nhận mật khẩu admin
+                {t.ad_us_needs_admin_password}
               </div>
             )}
 
             <div className="admin-form-actions">
-              <button className="admin-btn admin-btn--ghost" onClick={() => setShowForm(false)}>Hủy</button>
+              <button className="admin-btn admin-btn--ghost" onClick={() => setShowForm(false)}>{t.ad_cancel}</button>
               <button className="admin-btn admin-btn--primary" onClick={handleSaveClick} disabled={saving}>
-                {saving ? 'Đang lưu...' : editingUser ? 'Cập nhật' : 'Tạo Admin'}
+                {saving ? t.ad_saving : editingUser ? t.ad_update : t.ad_us_create}
               </button>
             </div>
           </div>
@@ -311,12 +319,12 @@ export default function AdminUsers() {
           <div className="admin-modal" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
             {detailLoading ? (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '48px 0', gap: 10, color: 'var(--text-quaternary)' }}>
-                <div className="edp-spinner" /><span>Đang tải...</span>
+                <div className="edp-spinner" /><span>{t.ad_loading}</span>
               </div>
             ) : detailUser && (
               <>
                 <div className="admin-modal__header">
-                  <h2 className="admin-modal__title">Chi tiết người dùng</h2>
+                  <h2 className="admin-modal__title">{t.ad_us_detail_title}</h2>
                   <button className="admin-modal__close" onClick={() => setDetailUser(null)}>
                     <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
                   </button>
@@ -335,8 +343,8 @@ export default function AdminUsers() {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{detailUser.email}</div>
                     <div style={{ display: 'flex', gap: 12, marginTop: 4, fontSize: 12, color: 'var(--text-quaternary)' }}>
-                      <span>SĐT: {detailUser.phone || '—'}</span>
-                      <span>Đăng ký: {new Date(detailUser.createdAt).toLocaleDateString('vi-VN')}</span>
+                      <span>{fmt(t.ad_us_phone_inline, { value: detailUser.phone || '—' })}</span>
+                      <span>{fmt(t.ad_us_joined_inline, { value: new Date(detailUser.createdAt).toLocaleDateString('vi-VN') })}</span>
                     </div>
                   </div>
                   <span className={`admin-badge ${detailUser.role === 'ADMIN' ? 'admin-badge--admin' : 'admin-badge--user'}`}>{detailUser.role}</span>
@@ -345,9 +353,9 @@ export default function AdminUsers() {
                 {/* Stats row */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 20 }}>
                   {[
-                    { label: 'Tổng giao dịch', value: detailUser.reservations.length, color: '#3b82f6' },
-                    { label: 'Đã thanh toán', value: detailUser.reservations.filter(r => r.status === 'CONFIRMED').length, color: '#10b981' },
-                    { label: 'Tổng chi tiêu', value: formatCurrencyVND(detailUser.reservations.filter(r => r.status === 'CONFIRMED').reduce((s, r) => s + (r.price || 0), 0)), color: '#e02020' },
+                    { label: t.ad_us_stat_orders, value: detailUser.reservations.length, color: '#3b82f6' },
+                    { label: t.ad_us_stat_paid, value: detailUser.reservations.filter(r => r.status === 'CONFIRMED').length, color: '#10b981' },
+                    { label: t.ad_us_stat_spent, value: formatCurrencyVND(detailUser.reservations.filter(r => r.status === 'CONFIRMED').reduce((s, r) => s + (r.price || 0), 0)), color: '#e02020' },
                   ].map((s) => (
                     <div key={s.label} style={{ background: 'var(--surface-secondary)', borderRadius: 12, padding: '14px 16px', textAlign: 'center' }}>
                       <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>{s.value}</div>
@@ -358,11 +366,11 @@ export default function AdminUsers() {
 
                 {/* Reservation list */}
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 10 }}>
-                  Lịch sử giao dịch ({detailUser.reservations.length})
+                  {fmt(t.ad_us_history, { n: detailUser.reservations.length })}
                 </div>
 
                 {detailUser.reservations.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '24px 0', color: '#c4c9d0', fontSize: 13 }}>Chưa có giao dịch nào.</div>
+                  <div style={{ textAlign: 'center', padding: '24px 0', color: '#c4c9d0', fontSize: 13 }}>{t.ad_us_history_empty}</div>
                 ) : (
                   <div style={{ maxHeight: 300, overflowY: 'auto', border: '1px solid var(--border-secondary)', borderRadius: 12 }}>
                     {detailUser.reservations.map((r, i) => (
@@ -376,14 +384,14 @@ export default function AdminUsers() {
                             {r.eventTitle || '—'}
                           </div>
                           <div style={{ fontSize: 11, color: 'var(--text-quaternary)', marginTop: 2 }}>
-                            {r.ticketType}{r.seatLabel ? ` — Ghế ${r.seatLabel}` : ''} — {new Date(r.createdAt).toLocaleString('vi-VN')}
+                            {r.ticketType}{r.seatLabel ? fmt(t.ad_us_seat_inline, { label: r.seatLabel }) : ''} — {new Date(r.createdAt).toLocaleString('vi-VN')}
                           </div>
                         </div>
                         <div style={{ textAlign: 'right', flexShrink: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{formatCurrencyVND(r.price)}</div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, justifyContent: 'flex-end', marginTop: 2 }}>
                             <span style={{ width: 6, height: 6, borderRadius: '50%', background: STATUS_DOT[r.status] || '#9ca3af' }} />
-                            <span style={{ fontSize: 11, fontWeight: 600, color: STATUS_DOT[r.status] || '#9ca3af' }}>{STATUS_LABEL[r.status] || r.status}</span>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: STATUS_DOT[r.status] || '#9ca3af' }}>{statusLabel(r.status)}</span>
                           </div>
                         </div>
                       </div>
@@ -425,12 +433,12 @@ export default function AdminUsers() {
             </div>
 
             <h3 style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', textAlign: 'center', margin: '0 0 6px' }}>
-              {confirmAction.type === 'delete' ? 'Xác nhận xóa người dùng' : 'Xác nhận mật khẩu admin'}
+              {confirmAction.type === 'delete' ? t.ad_us_confirm_delete_title : t.ad_us_confirm_password_title}
             </h3>
             <p style={{ fontSize: 13, color: 'var(--text-tertiary)', textAlign: 'center', marginBottom: 20 }}>
               {confirmAction.type === 'delete'
-                ? 'Hành động này không thể hoàn tác. Nhập mật khẩu admin để xác nhận.'
-                : 'Nhập mật khẩu tài khoản admin hiện tại để tiếp tục.'
+                ? t.ad_us_confirm_delete_text
+                : t.ad_us_confirm_password_text
               }
             </p>
 
@@ -442,13 +450,13 @@ export default function AdminUsers() {
             )}
 
             <div className="admin-form-group" style={{ marginBottom: 20 }}>
-              <label className="admin-form-label">Mật khẩu admin</label>
+              <label className="admin-form-label">{t.ad_us_admin_password_label}</label>
               <input
                 className="admin-form-input"
                 type="password"
                 value={adminPassword}
                 onChange={(e) => setAdminPassword(e.target.value)}
-                placeholder="Nhập mật khẩu của bạn..."
+                placeholder={t.ad_us_admin_password_ph}
                 autoFocus
                 onKeyDown={(e) => { if (e.key === 'Enter') handleConfirm(); }}
               />
@@ -459,7 +467,7 @@ export default function AdminUsers() {
                 onClick={() => setConfirmAction(null)}
                 style={{ flex: 1, padding: '10px 16px', borderRadius: 10, border: '1px solid var(--border-input)', background: 'var(--surface-primary)', fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer' }}
               >
-                Hủy
+                {t.ad_cancel}
               </button>
               <button
                 onClick={handleConfirm}
@@ -472,7 +480,7 @@ export default function AdminUsers() {
                   opacity: confirming ? 0.7 : 1,
                 }}
               >
-                {confirming ? 'Đang xử lý...' : confirmAction.type === 'delete' ? 'Xóa' : 'Xác nhận'}
+                {confirming ? t.ad_processing : confirmAction.type === 'delete' ? t.ad_delete : t.ad_confirm}
               </button>
             </div>
           </div>

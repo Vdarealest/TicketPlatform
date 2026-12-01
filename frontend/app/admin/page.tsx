@@ -8,6 +8,7 @@ import {
 } from 'recharts';
 import api from '../../lib/api';
 import { formatCurrencyVND } from '../../lib/format';
+import { useTranslation, fmt, type TranslationKey } from '../../lib/i18n';
 
 interface DashboardData {
   totalUsers: number;
@@ -24,7 +25,12 @@ interface DashboardData {
   }[];
 }
 
-const STATUS_LABEL: Record<string, string> = { HOLD: 'Đang giữ', CONFIRMED: 'Đã thanh toán', EXPIRED: 'Hết hạn', CANCELLED: 'Đã hủy' };
+const STATUS_KEY: Record<string, TranslationKey> = {
+  HOLD: 'ad_st_hold',
+  CONFIRMED: 'ad_st_confirmed',
+  EXPIRED: 'ad_st_expired',
+  CANCELLED: 'ad_st_cancelled',
+};
 const STATUS_DOT: Record<string, string> = { HOLD: '#f59e0b', CONFIRMED: '#10b981', EXPIRED: '#a1a1aa', CANCELLED: '#ef4444' };
 const PIE_COLORS: Record<string, string> = { HOLD: '#f59e0b', CONFIRMED: '#10b981', EXPIRED: '#d1d5db', CANCELLED: '#ef4444' };
 const TYPE_COLORS = ['#6366f1', '#e02020', '#06b6d4', '#10b981', '#f59e0b', '#8b5cf6'];
@@ -88,6 +94,8 @@ function CustomTooltip({ active, payload, label }: ChartTooltipProps) {
 }
 
 export default function AdminDashboard() {
+  const { t, lang } = useTranslation();
+  const statusLabel = (s: string) => (STATUS_KEY[s] ? t[STATUS_KEY[s]] : s);
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -99,8 +107,8 @@ export default function AdminDashboard() {
   if (!data) return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 400, gap: 12, color: 'var(--text-quaternary)' }}>
       <svg width="36" height="36" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
-      <span style={{ fontSize: 14 }}>Không thể tải dữ liệu.</span>
-      <button onClick={() => window.location.reload()} style={{ marginTop: 8, padding: '7px 18px', borderRadius: 8, border: '1px solid var(--border-input)', background: 'var(--surface-primary)', fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer' }}>Thử lại</button>
+      <span style={{ fontSize: 14 }}>{t.ad_load_failed}</span>
+      <button onClick={() => window.location.reload()} style={{ marginTop: 8, padding: '7px 18px', borderRadius: 8, border: '1px solid var(--border-input)', background: 'var(--surface-primary)', fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer' }}>{t.ad_retry}</button>
     </div>
   );
 
@@ -108,24 +116,24 @@ export default function AdminDashboard() {
 
   const stats = [
     {
-      value: formatCurrencyVND(data.totalRevenue), label: `Từ ${data.confirmedReservations} đơn thanh toán`,
+      value: formatCurrencyVND(data.totalRevenue), label: fmt(t.ad_db_revenue_from, { n: data.confirmedReservations }),
       // bg used to be a leftover rgba(0f35ff) that didn't match the indigo
       // `color`/icon above it — this is the correct tint for #6366f1.
       color: '#6366f1', bg: 'rgba(99, 102, 241, 0.1)', pct: convPct,
       icon: <svg width="20" height="20" fill="none" stroke="#6366f1" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>,
     },
     {
-      value: String(data.totalEvents), label: 'Sự kiện đang hoạt động',
+      value: String(data.totalEvents), label: t.ad_db_events_active,
       color: '#e02020', bg: '#fef2f2', pct: Math.min(data.totalEvents * 8, 100),
       icon: <svg width="20" height="20" fill="none" stroke="#e02020" strokeWidth="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>,
     },
     {
-      value: `${convPct}%`, label: 'Tỷ lệ chuyển đổi',
+      value: `${convPct}%`, label: t.ad_db_conversion,
       color: '#06b6d4', bg: '#ecfeff', pct: convPct,
       icon: <svg width="20" height="20" fill="none" stroke="#06b6d4" strokeWidth="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg>,
     },
     {
-      value: String(data.totalUsers), label: 'Người dùng đăng ký',
+      value: String(data.totalUsers), label: t.ad_db_users,
       color: '#f59e0b', bg: '#fffbeb', pct: Math.min(data.totalUsers * 5, 100),
       icon: <svg width="20" height="20" fill="none" stroke="#f59e0b" strokeWidth="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" /></svg>,
     },
@@ -138,7 +146,7 @@ export default function AdminDashboard() {
         <div>
           <h1 style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-primary)', margin: 0, lineHeight: 1.3 }}>Hi Admin</h1>
           <p style={{ fontSize: 13.5, color: 'var(--text-quaternary)', marginTop: 4 }}>
-            {new Date().toLocaleDateString('vi-VN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+            {new Date().toLocaleDateString(lang === 'en' ? 'en-GB' : 'vi-VN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
           </p>
         </div>
         <Link href="/admin/events" style={{
@@ -146,7 +154,7 @@ export default function AdminDashboard() {
           border: '1px solid var(--border-input)', background: 'var(--surface-primary)', fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', textDecoration: 'none',
         }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-          Tạo sự kiện
+          {t.ad_ev_create}
         </Link>
       </div>
 
@@ -173,8 +181,8 @@ export default function AdminDashboard() {
         <div style={card({ padding: '22px' })}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
             <div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Doanh thu 7 ngày</div>
-              <div style={{ fontSize: 12, color: 'var(--text-quaternary)', marginTop: 2 }}>Biểu đồ doanh thu theo ngày</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>{t.ad_db_revenue_7d}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-quaternary)', marginTop: 2 }}>{t.ad_db_revenue_7d_sub}</div>
             </div>
           </div>
           <ResponsiveContainer width="100%" height={220}>
@@ -197,11 +205,11 @@ export default function AdminDashboard() {
         {/* Order Status Pie */}
         <div style={card({ padding: '22px' })}>
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Trạng thái đơn</div>
-            <div style={{ fontSize: 12, color: 'var(--text-quaternary)', marginTop: 2 }}>Phân bổ theo trạng thái</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>{t.ad_db_order_status}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-quaternary)', marginTop: 2 }}>{t.ad_db_order_status_sub}</div>
           </div>
           {data.ordersByStatus.length === 0 ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 180, color: '#d1d5db', fontSize: 13 }}>Chưa có dữ liệu</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 180, color: '#d1d5db', fontSize: 13 }}>{t.ad_no_data}</div>
           ) : (
             <>
               <ResponsiveContainer width="100%" height={160}>
@@ -219,14 +227,14 @@ export default function AdminDashboard() {
                       <Cell key={entry.status} fill={PIE_COLORS[entry.status] || '#d1d5db'} />
                     ))}
                   </Pie>
-                  <Tooltip formatter={(value, name) => [value, STATUS_LABEL[String(name)] || name]} />
+                  <Tooltip formatter={(value, name) => [value, statusLabel(String(name))]} />
                 </PieChart>
               </ResponsiveContainer>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', justifyContent: 'center', marginTop: 8 }}>
                 {data.ordersByStatus.map((s) => (
                   <div key={s.status} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-tertiary)' }}>
                     <span style={{ width: 8, height: 8, borderRadius: '50%', background: PIE_COLORS[s.status] || '#d1d5db', display: 'inline-block' }} />
-                    {STATUS_LABEL[s.status] || s.status}: <strong style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{s.count}</strong>
+                    {statusLabel(s.status)}: <strong style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{s.count}</strong>
                   </div>
                 ))}
               </div>
@@ -241,11 +249,11 @@ export default function AdminDashboard() {
         {/* Bar Chart: Revenue by ticket type */}
         <div style={card({ padding: '22px' })}>
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Doanh thu theo loại vé</div>
-            <div style={{ fontSize: 12, color: 'var(--text-quaternary)', marginTop: 2 }}>So sánh các hạng vé</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>{t.ad_db_revenue_by_type}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-quaternary)', marginTop: 2 }}>{t.ad_db_revenue_by_type_sub}</div>
           </div>
           {data.ticketTypeStats.length === 0 ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 200, color: '#d1d5db', fontSize: 13 }}>Chưa có dữ liệu</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 200, color: '#d1d5db', fontSize: 13 }}>{t.ad_no_data}</div>
           ) : (
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={data.ticketTypeStats} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
@@ -267,24 +275,24 @@ export default function AdminDashboard() {
         <div style={card()}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 22px', borderBottom: '1px solid var(--border-secondary)' }}>
             <div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Đơn hàng gần đây</div>
-              <div style={{ fontSize: 12, color: 'var(--text-quaternary)', marginTop: 2 }}>5 đơn mới nhất</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>{t.ad_db_recent}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-quaternary)', marginTop: 2 }}>{t.ad_db_recent_sub}</div>
             </div>
             <Link href="/admin/orders" style={{
               fontSize: 12, fontWeight: 600, color: '#e02020', textDecoration: 'none',
               padding: '5px 12px', borderRadius: 6, border: '1px solid rgba(224,32,32,0.2)', background: 'rgba(224,32,32,0.04)',
-            }}>Xem tất cả</Link>
+            }}>{t.ad_view_all}</Link>
           </div>
 
           {/* Table header */}
           <div style={{ display: 'grid', gridTemplateColumns: '36px 1.5fr 0.8fr 1fr 90px', gap: 8, padding: '10px 22px', borderBottom: '1px solid var(--border-secondary)' }}>
-            {['No', 'Sự kiện', 'Vé', 'Giá', 'Trạng thái'].map(h => (
+            {[t.ad_th_no, t.ad_th_event, t.ad_th_ticket, t.ad_th_price, t.ad_th_status].map(h => (
               <span key={h} style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-quaternary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{h}</span>
             ))}
           </div>
 
           {data.recentOrders.length === 0 ? (
-            <div style={{ padding: '40px 22px', textAlign: 'center', color: 'var(--text-quaternary)', fontSize: 13 }}>Chưa có đơn hàng.</div>
+            <div style={{ padding: '40px 22px', textAlign: 'center', color: 'var(--text-quaternary)', fontSize: 13 }}>{t.ad_db_no_orders}</div>
           ) : (
             data.recentOrders.map((o, i) => (
               <div key={o.id} style={{
@@ -303,14 +311,14 @@ export default function AdminDashboard() {
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.eventTitle}</div>
-                    <div style={{ fontSize: 10.5, color: 'var(--text-quaternary)' }}>{o.userEmail || 'Không rõ người mua'}</div>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-quaternary)' }}>{o.userEmail || t.ad_db_unknown_buyer}</div>
                   </div>
                 </div>
                 <span style={{ fontSize: 12, color: 'var(--text-tertiary)', fontWeight: 500 }}>{o.ticketType}</span>
                 <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{formatCurrencyVND(o.price)}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <span style={{ width: 6, height: 6, borderRadius: '50%', background: STATUS_DOT[o.status] || '#9ca3af', flexShrink: 0 }} />
-                  <span style={{ fontSize: 11, fontWeight: 600, color: STATUS_DOT[o.status] || '#9ca3af' }}>{STATUS_LABEL[o.status] || o.status}</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: STATUS_DOT[o.status] || '#9ca3af' }}>{statusLabel(o.status)}</span>
                 </div>
               </div>
             ))

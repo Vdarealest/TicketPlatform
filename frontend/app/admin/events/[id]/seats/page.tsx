@@ -3,11 +3,13 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import api from '@/lib/api';
+import { useTranslation, fmt } from '@/lib/i18n';
 import SeatDesigner, { DesignerLayout, DesignerSection, DesignerStage } from '@/components/admin/SeatDesigner';
 
 interface TicketInfo { id: number; type: string; price: number; quantity: number; }
 
 export default function SeatDesignerPage() {
+  const { t } = useTranslation();
   const params = useParams();
   const eventId = Number(params.id);
 
@@ -36,25 +38,25 @@ export default function SeatDesignerPage() {
     await api.put(`/admin/events/${eventId}/seat-layout`, layout);
   };
 
-  if (loading) return <div className="adm-loading"><div className="edp-spinner" /><span>Đang tải...</span></div>;
+  if (loading) return <div className="adm-loading"><div className="edp-spinner" /><span>{t.ad_loading}</span></div>;
 
   return (
     <SeatDesigner
-      title={`Sơ đồ ghế — ${eventTitle}`}
+      title={fmt(t.ad_ev_seats_title, { name: eventTitle })}
       subtitle={venueName}
       initialSections={initialSections}
       initialStage={initialStage}
       tickets={tickets}
-      emptyHint='Nhấn "+ Thêm khu" để tạo khu ghế, hoặc nhấn vào khu / sân khấu trên canvas để chỉnh sửa. Khi xong, nhấn "Tạo ghế" để sinh ghế cho khách đặt.'
+      emptyHint={t.ad_ev_seats_hint}
       onSave={saveLayout}
       secondaryAction={{
-        label: 'Tạo ghế',
-        busyLabel: 'Đang tạo...',
+        label: t.ad_ev_generate_seats,
+        busyLabel: t.ad_ev_generating_seats,
         run: async (layout) => {
           // Save first so generation always uses what's on screen
           await saveLayout(layout);
           const res = await api.post(`/admin/events/${eventId}/generate-seats`);
-          return res.data.message ?? 'Đã tạo ghế!';
+          return res.data.message ?? t.ad_ev_seats_created;
         },
       }}
     />

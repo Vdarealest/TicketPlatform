@@ -492,6 +492,9 @@ const translations = {
     ad_us_new_title: 'Thêm Admin mới',
     ad_us_password_new_label: 'Mật khẩu mới (để trống nếu không đổi)',
     ad_us_password_label: 'Mật khẩu *',
+    ad_us_password_min_ph: 'Tối thiểu 6 ký tự',
+    ad_ev_ticket_qty_ph: 'SL',
+    sd_stage_label: 'SÂN KHẤU',
     ad_us_password_new_ph: 'Nhập mật khẩu mới',
     ad_us_phone_label: 'Số điện thoại',
     ad_us_role_label: 'Vai trò',
@@ -1057,7 +1060,7 @@ const translations = {
     ad_st_cancelled: 'Cancelled',
 
     // Admin — dashboard
-    ad_db_revenue_from: 'From {n} paid orders',
+    ad_db_revenue_from: 'From {n} paid order(s)',
     ad_db_events_active: 'Active events',
     ad_db_conversion: 'Conversion rate',
     ad_db_users: 'Registered users',
@@ -1127,6 +1130,9 @@ const translations = {
     ad_us_new_title: 'New admin',
     ad_us_password_new_label: 'New password (leave empty to keep the current one)',
     ad_us_password_label: 'Password *',
+    ad_us_password_min_ph: 'At least 6 characters',
+    ad_ev_ticket_qty_ph: 'Qty',
+    sd_stage_label: 'STAGE',
     ad_us_password_new_ph: 'Enter a new password',
     ad_us_phone_label: 'Phone number',
     ad_us_role_label: 'Role',

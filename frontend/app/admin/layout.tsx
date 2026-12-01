@@ -5,11 +5,20 @@ import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import api from '../../lib/api';
 import ThemeToggle from '../../components/layout/ThemeToggle';
+import LanguageSwitcher from '../../components/layout/LanguageSwitcher';
+import { useTranslation, type TranslationKey } from '../../lib/i18n';
 
-const NAV_ITEMS = [
+type NavItem = {
+  href: string;
+  labelKey: TranslationKey;
+  exact?: boolean;
+  icon: React.ReactNode;
+};
+
+const NAV_ITEMS: NavItem[] = [
   {
     href: '/admin',
-    label: 'Tổng quan',
+    labelKey: 'ad_nav_overview',
     exact: true,
     icon: (
       <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">
@@ -22,7 +31,7 @@ const NAV_ITEMS = [
   },
   {
     href: '/admin/events',
-    label: 'Sự kiện',
+    labelKey: 'ad_nav_events',
     icon: (
       <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">
         <rect x="3" y="4" width="18" height="18" rx="2" />
@@ -32,7 +41,7 @@ const NAV_ITEMS = [
   },
   {
     href: '/admin/venues',
-    label: 'Địa điểm',
+    labelKey: 'ad_nav_venues',
     icon: (
       <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">
         <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" />
@@ -42,7 +51,7 @@ const NAV_ITEMS = [
   },
   {
     href: '/admin/users',
-    label: 'Người dùng',
+    labelKey: 'ad_nav_users',
     icon: (
       <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">
         <circle cx="12" cy="8" r="4" />
@@ -52,7 +61,7 @@ const NAV_ITEMS = [
   },
   {
     href: '/admin/orders',
-    label: 'Đơn hàng',
+    labelKey: 'ad_nav_orders',
     icon: (
       <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">
         <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
@@ -63,7 +72,7 @@ const NAV_ITEMS = [
   },
   {
     href: '/admin/contacts',
-    label: 'Liên hệ',
+    labelKey: 'ad_nav_contacts',
     icon: (
       <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">
         <rect x="2" y="4" width="20" height="16" rx="3" />
@@ -74,6 +83,7 @@ const NAV_ITEMS = [
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation();
   const router = useRouter();
   const pathname = usePathname();
   const [authorized, setAuthorized] = useState(false);
@@ -112,7 +122,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return (
       <div className="adm-loading">
         <div className="edp-spinner" />
-        <span>Đang xác thực...</span>
+        <span>{t.ad_authenticating}</span>
       </div>
     );
   }
@@ -132,7 +142,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 className={`adm-nav-link ${isActive ? 'adm-nav-link--active' : ''}`}
               >
                 <span className="adm-nav-icon">{item.icon}</span>
-                {item.label}
+                {t[item.labelKey]}
                 {isContact && pendingContacts > 0 && (
                   <span className="adm-nav-noti">{pendingContacts}</span>
                 )}
@@ -143,13 +153,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="adm-sidebar-bottom">
           <div className="adm-theme-row">
             <ThemeToggle />
-            <span className="adm-theme-label">Giao diện</span>
+            <span className="adm-theme-label">{t.ad_appearance}</span>
+          </div>
+          <div className="adm-theme-row">
+            <LanguageSwitcher />
+            <span className="adm-theme-label">{t.nav_language}</span>
           </div>
           <Link href="/" className="adm-nav-link adm-back-link">
             <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24" style={{ opacity: 0.5 }}>
               <path d="M15 19l-7-7 7-7" />
             </svg>
-            Về trang chính
+            {t.ad_back_to_site}
           </Link>
           {userEmail && (
             <div className="adm-user-info">

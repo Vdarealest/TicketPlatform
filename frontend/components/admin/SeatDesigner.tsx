@@ -12,7 +12,7 @@ import {
   ARC_SECTION_DEFAULTS,
 } from '@/lib/seatGeometry';
 import { apiErrorMessage } from '@/lib/api';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, fmt } from '@/lib/i18n';
 
 const CELL = 28;
 const CANVAS_W = 900;
@@ -373,9 +373,9 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
     setSaving(true);
     try {
       await onSave({ sections, stage });
-      flash('Đã lưu!');
+      flash(t.sd_saved);
     } catch {
-      flash('Lưu thất bại.');
+      flash(t.sd_save_failed);
     } finally {
       setSaving(false);
     }
@@ -393,7 +393,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
         seatCount: sections.filter(s => s.ticketId === t.id).reduce((a, s) => a + s.rows * s.seatsPerRow, 0),
       })) ?? null);
     } catch (err) {
-      flash(apiErrorMessage(err, 'Thao tác thất bại.'));
+      flash(apiErrorMessage(err, t.sd_action_failed));
     } finally {
       setRunning(false);
     }
@@ -425,7 +425,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
               <path d="M10 3L5 8l5 5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            Quay lại
+            {t.sd_back}
           </button>
           <h1 className="sd-title">
             {title}
@@ -434,14 +434,14 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
           {msg && <span className="sd-msg">{msg}</span>}
         </div>
         <div className="sd-header__right">
-          <span className="sd-seat-count">{totalSeats} ghế</span>
+          <span className="sd-seat-count">{fmt(t.sd_seat_count, { n: totalSeats })}</span>
           {secondaryAction && (
             <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={handleSecondary} disabled={running || saving}>
               {running ? secondaryAction.busyLabel : secondaryAction.label}
             </button>
           )}
           <button className="admin-btn admin-btn--primary" onClick={handleSave} disabled={saving || running}>
-            {saving ? 'Đang lưu...' : 'Lưu sơ đồ'}
+            {saving ? t.ad_saving : t.sd_save}
           </button>
         </div>
       </div>
@@ -451,8 +451,8 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
         <div className="sd-toolbar">
           {ticketList && ticketList.length === 0 && (
             <div className="sd-warn">
-              Sự kiện này <strong>chưa có loại vé</strong> nên không thể gán vé cho khu ghế.
-              Vào <Link href="/admin/events">Quản lý sự kiện</Link> → nút <strong>Sửa</strong> → &quot;+ Thêm loại vé&quot;, rồi quay lại đây.
+              {t.sd_no_tickets_1} <strong>{t.sd_no_tickets_2}</strong> {t.sd_no_tickets_3}{' '}
+              {t.sd_no_tickets_4} <Link href="/admin/events">{t.sd_no_tickets_5}</Link> {t.sd_no_tickets_6} <strong>{t.ad_edit}</strong> {t.sd_no_tickets_7}
             </div>
           )}
 
@@ -465,24 +465,24 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
 
           {mismatched.length > 0 && (
             <div className="sd-warn">
-              Ghế thực tế <strong>chưa khớp sơ đồ</strong>:
-              {mismatched.map(t => (
-                <div key={t.id}>· {t.type}: sơ đồ {t.capacity} ghế / hệ thống {t.seatCount} ghế</div>
+              {t.sd_mismatch_1} <strong>{t.sd_mismatch_2}</strong>:
+              {mismatched.map(mm => (
+                <div key={mm.id}>{fmt(t.sd_mismatch_row, { type: mm.type, planned: mm.capacity, actual: mm.seatCount ?? 0 })}</div>
               ))}
-              Bấm <strong>&quot;Tạo ghế&quot;</strong> để tạo lại ghế theo sơ đồ.
+              {t.sd_mismatch_hint_1} <strong>&quot;{t.ad_ev_generate_seats}&quot;</strong> {t.sd_mismatch_hint_2}
             </div>
           )}
           <div className="sd-btn-row">
-            <button className="sd-tool-btn" onClick={addSection}>+ Thêm khu</button>
-            <button className="sd-tool-btn" onClick={addArcSection} title="Khu ghế cong dạng cung, toả quanh 1 tâm — dùng cho sơ đồ kiểu sân vận động">+ Thêm khu cong</button>
+            <button className="sd-tool-btn" onClick={addSection}>{t.sd_add_section}</button>
+            <button className="sd-tool-btn" onClick={addArcSection} title={t.sd_add_arc_title}>{t.sd_add_arc}</button>
             {selectedSection && (
-              <button className="sd-tool-btn" onClick={duplicateSection} title="Tạo bản sao của khu đang chọn">Nhân đôi</button>
+              <button className="sd-tool-btn" onClick={duplicateSection} title={t.sd_duplicate_title}>{t.sd_duplicate}</button>
             )}
           </div>
           {selectedSection && (
             <div className="sd-btn-row">
               <button className="sd-tool-btn sd-tool-btn--danger" onClick={() => { setSections(p => p.filter(s => s.id !== selected)); setSelected(null); }}>
-                Xoá khu
+                {t.sd_delete_section}
               </button>
             </div>
           )}
@@ -493,35 +493,35 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
             return (
               <div className="sd-props">
                 <div className="sd-prop">
-                  <label>Tên khu</label>
+                  <label>{t.sd_section_name}</label>
                   <input value={selectedSection.label} onChange={e => updateSection(selected!, { label: e.target.value })} />
                 </div>
 
                 {ticketList && (
                   <div className="sd-prop">
-                    <label>Loại vé</label>
+                    <label>{t.sd_ticket_type}</label>
                     <select
                       value={selectedSection.ticketId ?? ''}
                       onChange={e => {
                         const id = Number(e.target.value) || null;
-                        const tix = ticketList.find(t => t.id === id);
+                        const tix = ticketList.find(tk => tk.id === id);
                         updateSection(selected!, { ticketId: id, label: tix?.type ?? selectedSection.label });
                       }}
                     >
-                      <option value="">— Chưa chọn —</option>
-                      {ticketList.map(t => <option key={t.id} value={t.id}>{t.type}</option>)}
+                      <option value="">{t.sd_ticket_none}</option>
+                      {ticketList.map(tk => <option key={tk.id} value={tk.id}>{tk.type}</option>)}
                     </select>
                   </div>
                 )}
 
                 <div className="sd-prop sd-prop--row">
                   <div>
-                    <label>Số hàng</label>
+                    <label>{t.sd_rows}</label>
                     <input type="number" min={1} max={60} value={selectedSection.rows}
                       onChange={e => updateSection(selected!, { rows: Math.max(1, Number(e.target.value)) })} />
                   </div>
                   <div>
-                    <label>Ghế mỗi hàng</label>
+                    <label>{t.sd_seats_per_row}</label>
                     <input type="number" min={1} max={100} value={selectedSection.seatsPerRow}
                       onChange={e => updateSection(selected!, { seatsPerRow: Math.max(1, Number(e.target.value)) })} />
                   </div>
@@ -540,7 +540,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
                     </div>
 
                     <div className="sd-prop">
-                      <label>Độ cong</label>
+                      <label>{t.sd_curve}</label>
                       <div className="sd-slider-row">
                         <input type="range" min={0} max={100} value={selectedSection.curve}
                           onChange={e => updateSection(selected!, { curve: Number(e.target.value) })} />
@@ -551,7 +551,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
 
                     {selectedSection.curve > 0 && (
                       <div className="sd-prop">
-                        <label>Hướng cong</label>
+                        <label>{t.sd_curve_dir}</label>
                         <div className="sd-dir-grid">
                           <span /><button className={`sd-dir-btn${curveDir==='up'?' sd-dir-btn--active':''}`} onClick={() => updateSection(selected!, { curveDir: 'up' })}>↑</button><span />
                           <button className={`sd-dir-btn${curveDir==='left'?' sd-dir-btn--active':''}`} onClick={() => updateSection(selected!, { curveDir: 'left' })}>←</button>
@@ -580,7 +580,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
                       </div>
 
                       <div className="sd-prop">
-                        <label>Độ mở (°)</label>
+                        <label>{t.sd_spread}</label>
                         <div className="sd-slider-row">
                           <input type="range" min={MIN_ARC_SPAN} max={355} value={Math.round(span)}
                             onChange={e => setArcSpan(selected!, Number(e.target.value))} />
@@ -590,14 +590,14 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
                       </div>
 
                       <div className="sd-prop-info">
-                        Kéo khối cong để di chuyển tâm · Kéo chấm ở cạnh ngoài/trong để đổi bán kính · Kéo chấm ở 2 đầu để đổi góc mở.
+                        {t.sd_arc_hint}
                       </div>
                     </>
                   );
                 })()}
 
                 <div className="sd-prop">
-                  <label>Màu</label>
+                  <label>{t.sd_color}</label>
                   <div className="sd-color-row">
                     {ZONE_COLORS.map(c => (
                       <button key={c} className={`sd-color-dot ${selectedSection.color === c ? 'sd-color-dot--active' : ''}`}
@@ -607,12 +607,12 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
                 </div>
 
                 <details className="sd-adv">
-                  <summary>Nâng cao</summary>
+                  <summary>{t.sd_advanced}</summary>
                   {!isArcSection(selectedSection) ? (
                     <>
                       <div className="sd-prop sd-prop--row">
                         <div>
-                          <label>Rộng (px)</label>
+                          <label>{t.sd_width_px}</label>
                           <input type="number" min={CELL * 2} value={Math.round(w)}
                             onChange={e => updateSection(selected!, { w: Math.max(CELL * 2, Number(e.target.value)) })} />
                         </div>
@@ -639,36 +639,36 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
                     <>
                       <div className="sd-prop sd-prop--row">
                         <div>
-                          <label>Tâm X</label>
+                          <label>{t.sd_center_x}</label>
                           <input type="number" value={Math.round(selectedSection.centerX ?? ARC_SECTION_DEFAULTS.centerX)}
                             onChange={e => updateSection(selected!, { centerX: Number(e.target.value) })} />
                         </div>
                         <div>
-                          <label>Tâm Y</label>
+                          <label>{t.sd_center_y}</label>
                           <input type="number" value={Math.round(selectedSection.centerY ?? ARC_SECTION_DEFAULTS.centerY)}
                             onChange={e => updateSection(selected!, { centerY: Number(e.target.value) })} />
                         </div>
                       </div>
                       <div className="sd-prop sd-prop--row">
                         <div>
-                          <label>Bán kính trong</label>
+                          <label>{t.sd_inner_radius}</label>
                           <input type="number" min={0} value={Math.round(selectedSection.innerRadius ?? ARC_SECTION_DEFAULTS.innerRadius)}
                             onChange={e => updateSection(selected!, { innerRadius: Math.max(0, Number(e.target.value)) })} />
                         </div>
                         <div>
-                          <label>Bán kính ngoài</label>
+                          <label>{t.sd_outer_radius}</label>
                           <input type="number" min={20} value={Math.round(selectedSection.outerRadius ?? ARC_SECTION_DEFAULTS.outerRadius)}
                             onChange={e => updateSection(selected!, { outerRadius: Math.max(20, Number(e.target.value)) })} />
                         </div>
                       </div>
                       <div className="sd-prop sd-prop--row">
                         <div>
-                          <label>Góc bắt đầu (°)</label>
+                          <label>{t.sd_start_angle}</label>
                           <input type="number" value={Math.round(selectedSection.startAngle ?? ARC_SECTION_DEFAULTS.startAngle)}
                             onChange={e => updateSection(selected!, { startAngle: Number(e.target.value) })} />
                         </div>
                         <div>
-                          <label>Góc kết thúc (°)</label>
+                          <label>{t.sd_end_angle}</label>
                           <input type="number" value={Math.round(selectedSection.endAngle ?? ARC_SECTION_DEFAULTS.endAngle)}
                             onChange={e => updateSection(selected!, { endAngle: Number(e.target.value) })} />
                         </div>
@@ -676,7 +676,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
                     </>
                   )}
                   <div className="sd-prop">
-                    <label>Hàng bắt đầu từ chữ</label>
+                    <label>{t.sd_row_start_letter}</label>
                     <input value={selectedSection.startLabel} onChange={e => updateSection(selected!, { startLabel: e.target.value })} />
                   </div>
                 </details>
@@ -686,9 +686,9 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
 
           {stageSelected && !selectedSection && (
             <div className="sd-props">
-              <p className="sd-props__heading">Sân khấu</p>
+              <p className="sd-props__heading">{t.sd_stage}</p>
               <div className="sd-prop sd-prop--row">
-                <div><label>Rộng</label><input type="number" min={80} value={Math.round(stage.w)} onChange={e => setStage(s => ({ ...s, w: Math.max(80, Number(e.target.value)) }))} /></div>
+                <div><label>{t.sd_stage_width}</label><input type="number" min={80} value={Math.round(stage.w)} onChange={e => setStage(s => ({ ...s, w: Math.max(80, Number(e.target.value)) }))} /></div>
                 <div><label>Cao</label><input type="number" min={20} value={Math.round(stage.h)} onChange={e => setStage(s => ({ ...s, h: Math.max(20, Number(e.target.value)) }))} /></div>
               </div>
               <div className="sd-prop sd-prop--row">
@@ -699,7 +699,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
                 className="sd-tool-btn"
                 onClick={() => setStage(s => ({ ...s, x: snap((CANVAS_W - s.w) / 2) }))}
               >
-                Căn giữa ngang
+                {t.sd_center_horizontally}
               </button>
             </div>
           )}
@@ -737,7 +737,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
                 fill="#555" opacity={0.7}
                 stroke={stageSelected ? '#fff' : 'transparent'} strokeWidth={2} strokeDasharray={stageSelected ? '5 3' : undefined}
               />
-              <text x={stage.x + stage.w / 2} y={stage.y + stage.h * 0.67} textAnchor="middle" fill="#fff" fontSize={12} fontWeight={600} style={{ pointerEvents: 'none', userSelect: 'none' }}>SÂN KHẤU</text>
+              <text x={stage.x + stage.w / 2} y={stage.y + stage.h * 0.67} textAnchor="middle" fill="#fff" fontSize={12} fontWeight={600} style={{ pointerEvents: 'none', userSelect: 'none' }}>{t.sd_stage_label}</text>
             </g>
             {stageSelected && (
               <rect
@@ -859,7 +859,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
               );
             })}
           </svg>
-          <p className="sd-hint">Kéo khu / sân khấu để di chuyển · Kéo ô trắng để đổi kích thước hoặc góc mở (khu cong) · Esc bỏ chọn · Delete xoá khu</p>
+          <p className="sd-hint">{t.sd_canvas_hint}</p>
         </div>
       </div>
     </div>

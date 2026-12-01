@@ -5,6 +5,7 @@ import Link from 'next/link';
 import api, { apiErrorMessage } from '../../../lib/api';
 import { formatCurrencyVND } from '../../../lib/format';
 import { resolveImageUrl } from '../../../lib/image';
+import { useTranslation, translateCategory } from '../../../lib/i18n';
 
 interface Ticket { id: number; type: string; price: number; quantity: number; seating?: 'SEATED' | 'GENERAL'; }
 interface EventItem {
@@ -59,6 +60,7 @@ function fromLocalInput(value: string): string | null {
 }
 
 export default function AdminEvents() {
+  const { t, lang } = useTranslation();
   const [events, setEvents] = useState<EventItem[]>([]);
   const [venues, setVenues] = useState<VenueOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -180,12 +182,12 @@ export default function AdminEvents() {
     } catch (err) {
       // Surfaced because the ticket rules can legitimately reject a save
       // (e.g. reducing a tier below the number of seats already sold).
-      setFormError(apiErrorMessage(err, 'Không lưu được. Vui lòng thử lại.'));
+      setFormError(apiErrorMessage(err, t.ad_ev_save_failed));
     } finally { setSaving(false); }
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm('Bạn có chắc muốn xóa sự kiện này?')) return;
+    if (!confirm(t.ad_ev_delete_confirm)) return;
     try { await api.delete(`/admin/events/${id}`); load(); } catch {}
   };
 
@@ -214,19 +216,19 @@ export default function AdminEvents() {
   return (
     <>
       <div className="admin-page-header">
-        <h1 className="admin-page-title">Quản lý sự kiện</h1>
+        <h1 className="admin-page-title">{t.ad_ev_title}</h1>
         <button className="admin-btn admin-btn--primary" onClick={openCreate}>
           <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-          Tạo sự kiện
+          {t.ad_ev_create}
         </button>
       </div>
 
       {events.length === 0 ? (
-        <div className="admin-empty">Chưa có sự kiện nào.</div>
+        <div className="admin-empty">{t.ad_ev_empty}</div>
       ) : (
         <div className="admin-table-wrap">
           <table className="admin-table">
-            <thead><tr><th style={{ textAlign: 'center' }} title="Hiển thị trên banner trang chủ">Banner</th><th>ID</th><th>Sự kiện</th><th>Địa điểm</th><th>Thể loại</th><th>Diễn ra</th><th>Ngày tạo</th><th>Loại vé</th><th style={{ textAlign: 'right' }}>Thao tác</th></tr></thead>
+            <thead><tr><th style={{ textAlign: 'center' }} title={t.ad_ev_banner_col_title}>{t.ad_th_banner}</th><th>ID</th><th>{t.ad_th_event}</th><th>{t.ad_th_location}</th><th>{t.ad_th_category}</th><th>{t.ad_th_when}</th><th>{t.ad_th_created}</th><th>{t.ad_th_ticket_type}</th><th style={{ textAlign: 'right' }}>{t.ad_th_actions}</th></tr></thead>
             <tbody>
               {events.map((ev) => (
                 <tr key={ev.id}>
@@ -234,7 +236,7 @@ export default function AdminEvents() {
                     <button
                       type="button"
                       onClick={() => toggleFeatured(ev)}
-                      title={ev.featured ? 'Đang hiển thị trên banner — bấm để tắt' : 'Bấm để đưa lên banner trang chủ'}
+                      title={ev.featured ? t.ad_ev_featured_on : t.ad_ev_featured_off}
                       className="adm-star"
                       style={{ color: ev.featured ? '#f59e0b' : '#cbd0d6' }}
                     >
@@ -249,8 +251,8 @@ export default function AdminEvents() {
                       {ev.bannerUrl && <img src={resolveImageUrl(ev.bannerUrl)} alt="" style={{ width: 48, height: 32, borderRadius: 6, objectFit: 'cover', objectPosition: `${ev.bannerFocusX ?? 50}% ${ev.bannerFocusY ?? 50}%` }} />}
                       <div style={{ minWidth: 0 }}>
                         <span style={{ fontWeight: 600, color: 'var(--text-primary)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{ev.title}</span>
-                        {ev.status === 'DRAFT' && <span className="adm-status adm-status--draft">Nháp</span>}
-                        {ev.status === 'UPCOMING' && <span className="adm-status adm-status--upcoming">Sắp mở bán</span>}
+                        {ev.status === 'DRAFT' && <span className="adm-status adm-status--draft">{t.ad_ev_status_draft}</span>}
+                        {ev.status === 'UPCOMING' && <span className="adm-status adm-status--upcoming">{t.ad_ev_status_upcoming}</span>}
                       </div>
                     </div>
                   </td>
@@ -258,17 +260,17 @@ export default function AdminEvents() {
                     <div>{ev.location}</div>
                     {ev.venue && <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{ev.venue.name}</span>}
                   </td>
-                  <td><span style={{ fontSize: 11, background: 'rgba(224, 32, 32, 0.08)', color: '#e02020', borderRadius: 6, padding: '2px 8px', fontWeight: 600 }}>{ev.category || 'Khác'}</span></td>
+                  <td><span style={{ fontSize: 11, background: 'rgba(224, 32, 32, 0.08)', color: '#e02020', borderRadius: 6, padding: '2px 8px', fontWeight: 600 }}>{translateCategory(ev.category || 'Khác', lang)}</span></td>
                   <td style={{ fontSize: 12, color: '#9ea5ad' }}>{new Date(ev.startTime).toLocaleDateString('vi-VN')}</td>
                   <td style={{ fontSize: 12, color: '#9ea5ad' }}>{ev.createdAt ? new Date(ev.createdAt).toLocaleDateString('vi-VN') : '—'}</td>
-                  <td>{ev.tickets?.map((t) => (
-                    <span key={t.id} style={{ display: 'inline-block', fontSize: 11, background: 'var(--surface-tertiary)', borderRadius: 6, padding: '2px 8px', marginRight: 4, marginBottom: 2, fontWeight: 500 }}>{t.type}: {formatCurrencyVND(t.price)}</span>
+                  <td>{ev.tickets?.map((tk) => (
+                    <span key={tk.id} style={{ display: 'inline-block', fontSize: 11, background: 'var(--surface-tertiary)', borderRadius: 6, padding: '2px 8px', marginRight: 4, marginBottom: 2, fontWeight: 500 }}>{tk.type}: {formatCurrencyVND(tk.price)}</span>
                   ))}</td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                       <Link href={`/admin/events/${ev.id}/seats`} className="admin-btn admin-btn--ghost admin-btn--sm" style={{ textDecoration: 'none' }}>Seats</Link>
-                      <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openEdit(ev)}>Sửa</button>
-                      <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDelete(ev.id)}>Xóa</button>
+                      <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openEdit(ev)}>{t.ad_edit}</button>
+                      <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDelete(ev.id)}>{t.ad_delete}</button>
                     </div>
                   </td>
                 </tr>
@@ -283,66 +285,66 @@ export default function AdminEvents() {
         <div className="admin-modal-overlay" onClick={() => setShowModal(false)}>
           <div className="admin-modal" onClick={(e) => e.stopPropagation()}>
             <div className="admin-modal__header">
-              <h2 className="admin-modal__title">{editingId ? 'Chỉnh sửa sự kiện' : 'Tạo sự kiện mới'}</h2>
+              <h2 className="admin-modal__title">{editingId ? t.ad_ev_edit_title : t.ad_ev_new_title}</h2>
               <button className="admin-modal__close" onClick={() => setShowModal(false)}>
                 <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
               </button>
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">Tên sự kiện *</label>
-              <input className="admin-form-input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Nhập tên sự kiện" />
+              <label className="admin-form-label">{t.ad_ev_name_label}</label>
+              <input className="admin-form-input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t.ad_ev_name_ph} />
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">Mô tả</label>
-              <textarea className="admin-form-textarea" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Mô tả sự kiện" />
+              <label className="admin-form-label">{t.ad_ev_desc_label}</label>
+              <textarea className="admin-form-textarea" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t.ad_ev_desc_ph} />
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">Địa điểm *</label>
-              <input className="admin-form-input" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Nhập địa điểm" />
+              <label className="admin-form-label">{t.ad_ev_location_label}</label>
+              <input className="admin-form-input" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder={t.ad_ev_location_ph} />
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">Venue (sơ đồ ghế)</label>
+              <label className="admin-form-label">{t.ad_ev_venue_label}</label>
               <select className="admin-form-input" value={form.venueId} onChange={(e) => setForm({ ...form, venueId: e.target.value })}>
-                <option value="">— Không chọn —</option>
+                <option value="">{t.ad_ev_venue_none}</option>
                 {venues.map((v) => (
                   <option key={v.id} value={v.id}>{v.name}</option>
                 ))}
               </select>
               {form.venueId && (
                 <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>
-                  Sơ đồ ghế của venue này sẽ được dùng để tạo ghế cho sự kiện.
+                  {t.ad_ev_venue_hint}
                 </p>
               )}
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">Thể loại</label>
+              <label className="admin-form-label">{t.ad_ev_category_label}</label>
               <select className="admin-form-input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
                 {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                  <option key={c} value={c}>{translateCategory(c, lang)}</option>
                 ))}
               </select>
             </div>
 
             {/* ── Sale status ── */}
             <div className="admin-form-group">
-              <label className="admin-form-label">Trạng thái mở bán</label>
+              <label className="admin-form-label">{t.ad_ev_sale_status_label}</label>
               <select
                 className="admin-form-input"
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value as typeof form.status })}
               >
-                <option value="DRAFT">Nháp — ẩn khỏi web</option>
-                <option value="UPCOMING">Sắp mở bán — hiện nhưng chưa bán</option>
-                <option value="ON_SALE">Đang mở bán</option>
+                <option value="DRAFT">{t.ad_ev_opt_draft}</option>
+                <option value="UPCOMING">{t.ad_ev_opt_upcoming}</option>
+                <option value="ON_SALE">{t.ad_ev_opt_on_sale}</option>
               </select>
               {form.status === 'UPCOMING' && (
                 <div style={{ marginTop: 8 }}>
-                  <label className="admin-form-label">Tự động mở bán lúc (để trống = admin tự bấm)</label>
+                  <label className="admin-form-label">{t.ad_ev_sale_open_label}</label>
                   <input
                     className="admin-form-input"
                     type="datetime-local"
@@ -361,11 +363,11 @@ export default function AdminEvents() {
                   checked={form.featured}
                   onChange={(e) => setForm({ ...form, featured: e.target.checked })}
                 />
-                <span>Hiển thị trên banner trang chủ (nổi bật)</span>
+                <span>{t.ad_ev_featured_label}</span>
               </label>
               {form.featured && (
                 <div style={{ marginTop: 8 }}>
-                  <label className="admin-form-label">Thứ tự hiển thị (số nhỏ hiện trước)</label>
+                  <label className="admin-form-label">{t.ad_ev_order_label}</label>
                   <input
                     className="admin-form-input"
                     type="number"
@@ -379,13 +381,12 @@ export default function AdminEvents() {
 
             {/* ── Banner Upload + Focal Point ── */}
             <div className="admin-form-group">
-              <label className="admin-form-label">Hình ảnh banner</label>
+              <label className="admin-form-label">{t.ad_ev_banner_label}</label>
               <p style={{ fontSize: 11, lineHeight: 1.6, color: 'var(--text-quaternary)', margin: '0 0 8px' }}>
-                Khuyến nghị <strong style={{ color: 'var(--text-secondary)' }}>1920 × 760 px</strong> (tỉ lệ ~2,5:1).
-                Muốn nét trên màn hình lớn thì dùng 2560 × 1000 px.
+                {t.ad_ev_banner_hint_1} <strong style={{ color: 'var(--text-secondary)' }}>1920 × 760 px</strong>{' '}
+                {t.ad_ev_banner_hint_2}
                 <br />
-                Banner hiển thị tràn ngang màn hình nên khung ảnh co giãn theo từng cỡ màn hình —
-                hãy để chữ và logo trong vùng giữa, chừa mép khoảng 12% mỗi phía để không bị cắt mất.
+                {t.ad_ev_banner_hint_3}
               </p>
 
               {form.bannerUrl ? (
@@ -422,7 +423,7 @@ export default function AdminEvents() {
                       borderRadius: 6, padding: '4px 10px',
                       fontSize: 11, fontWeight: 600, color: '#fff',
                     }}>
-                      Nhấn vào điểm quan trọng nhất
+                      {t.ad_ev_focus_hint}
                     </div>
                   </div>
 
@@ -431,7 +432,7 @@ export default function AdminEvents() {
                     {/* Thẻ sự kiện dùng object-fit: contain trên nền ảnh mờ — ảnh
                         luôn hiện trọn vẹn, điểm focus không ảnh hưởng ở đây. */}
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-quaternary)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Thẻ sự kiện — không cắt</div>
+                      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-quaternary)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t.ad_ev_preview_card}</div>
                       <div style={{ position: 'relative', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-input)', aspectRatio: '16/10' }}>
                         <img src={resolveImageUrl(form.bannerUrl)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(18px) brightness(0.9)', transform: 'scale(1.15)', display: 'block' }} />
                         <img src={resolveImageUrl(form.bannerUrl)} alt="" style={{ position: 'relative', width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
@@ -439,7 +440,7 @@ export default function AdminEvents() {
                     </div>
                     {/* Banner trang chủ + trang chi tiết dùng cùng một khung cover */}
                     <div style={{ flex: 1.2 }}>
-                      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-quaternary)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Banner lớn (2,5:1) — bị cắt</div>
+                      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-quaternary)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t.ad_ev_preview_banner}</div>
                       <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-input)', aspectRatio: '2.5/1' }}>
                         <img src={resolveImageUrl(form.bannerUrl)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${form.bannerFocusX}% ${form.bannerFocusY}%`, display: 'block' }} />
                       </div>
@@ -454,13 +455,13 @@ export default function AdminEvents() {
                       fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', cursor: 'pointer', background: 'var(--surface-primary)',
                     }}>
                       <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M4 16l4.586-4.586a2 2 0 0 1 2.828 0L16 16" /><rect x="3" y="3" width="18" height="18" rx="3" /></svg>
-                      Đổi ảnh
+                      {t.ad_ev_change_image}
                       <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUpload(f); }} />
                     </label>
                     <button type="button" onClick={() => setForm({ ...form, bannerUrl: '', bannerFocusX: 50, bannerFocusY: 50 })} style={{
                       padding: '7px 16px', borderRadius: 8, border: '1px solid #fecaca',
                       fontSize: 12, fontWeight: 600, color: '#ef4444', background: 'var(--surface-primary)', cursor: 'pointer',
-                    }}>Xóa</button>
+                    }}>{t.ad_delete}</button>
                   </div>
                 </div>
               ) : (
@@ -478,15 +479,15 @@ export default function AdminEvents() {
                 >
                   <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUpload(f); }} />
                   {uploading ? (
-                    <><div className="edp-spinner" /><span style={{ fontSize: 13, color: 'var(--text-quaternary)' }}>Đang tải lên...</span></>
+                    <><div className="edp-spinner" /><span style={{ fontSize: 13, color: 'var(--text-quaternary)' }}>{t.ad_ev_uploading}</span></>
                   ) : (
                     <>
                       <svg width="32" height="32" fill="none" stroke={dragOver ? '#e02020' : '#c4c9d0'} strokeWidth="1.5" viewBox="0 0 24 24">
                         <path d="M4 16l4.586-4.586a2 2 0 0 1 2.828 0L16 16m-2-2l1.586-1.586a2 2 0 0 1 2.828 0L20 14" />
                         <rect x="3" y="3" width="18" height="18" rx="3" /><circle cx="8.5" cy="8.5" r="1.5" />
                       </svg>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: dragOver ? '#e02020' : '#6b7280' }}>Kéo thả ảnh vào đây hoặc nhấn để chọn</span>
-                      <span style={{ fontSize: 11, color: 'var(--text-quaternary)' }}>JPG, PNG, WebP — tối đa 5MB</span>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: dragOver ? '#e02020' : '#6b7280' }}>{t.ad_ev_drop_hint}</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-quaternary)' }}>{t.ad_ev_file_hint}</span>
                     </>
                   )}
                 </label>
@@ -495,90 +496,89 @@ export default function AdminEvents() {
 
             <div className="admin-form-row">
               <div className="admin-form-group">
-                <label className="admin-form-label">Bắt đầu *</label>
+                <label className="admin-form-label">{t.ad_ev_start_label}</label>
                 <input className="admin-form-input" type="datetime-local" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} />
               </div>
               <div className="admin-form-group">
-                <label className="admin-form-label">Kết thúc *</label>
+                <label className="admin-form-label">{t.ad_ev_end_label}</label>
                 <input className="admin-form-input" type="datetime-local" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} />
               </div>
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">Loại vé</label>
+              <label className="admin-form-label">{t.ad_ev_tickets_label}</label>
               {existingTickets.length > 0 && (
                 <>
                   <div className="admin-ticket-list" style={{ marginBottom: 6 }}>
-                    {existingTickets.map((t) => (
-                      <div className="admin-ticket-row" key={t.id}>
+                    {existingTickets.map((tk) => (
+                      <div className="admin-ticket-row" key={tk.id}>
                         <input
                           className="admin-form-input"
-                          value={t.type}
-                          onChange={(e) => updateExistingTicket(t.id, 'type', e.target.value)}
-                          placeholder="Loại (VD: VIP)"
+                          value={tk.type}
+                          onChange={(e) => updateExistingTicket(tk.id, 'type', e.target.value)}
+                          placeholder={t.ad_ev_ticket_type_ph}
                           style={{ flex: 1 }}
                         />
                         <input
                           className="admin-form-input"
                           type="number"
-                          value={t.price}
-                          onChange={(e) => updateExistingTicket(t.id, 'price', e.target.value)}
-                          placeholder="Giá"
+                          value={tk.price}
+                          onChange={(e) => updateExistingTicket(tk.id, 'price', e.target.value)}
+                          placeholder={t.ad_ev_ticket_price_ph}
                           style={{ width: 110 }}
                         />
                         <input
                           className="admin-form-input"
                           type="number"
-                          value={t.quantity}
-                          onChange={(e) => updateExistingTicket(t.id, 'quantity', e.target.value)}
-                          placeholder="SL"
+                          value={tk.quantity}
+                          onChange={(e) => updateExistingTicket(tk.id, 'quantity', e.target.value)}
+                          placeholder={t.ad_ev_ticket_qty_ph}
                           style={{ width: 70 }}
                         />
                         {/* Fixed at creation — see the ExistingTicketInput comment for why
                             this isn't editable. */}
                         <span
-                          title={t.seating === 'GENERAL' ? 'Vé đứng — không chọn ghế' : 'Có chọn chỗ ngồi'}
+                          title={tk.seating === 'GENERAL' ? t.ad_ev_seating_ga_title : t.ad_ev_seating_seated_title}
                           style={{
                             fontSize: 10.5, fontWeight: 700, padding: '4px 8px', borderRadius: 6,
                             whiteSpace: 'nowrap', flexShrink: 0,
-                            background: t.seating === 'GENERAL' ? 'rgba(224,32,32,0.08)' : 'var(--surface-tertiary)',
-                            color: t.seating === 'GENERAL' ? '#e02020' : 'var(--text-tertiary)',
+                            background: tk.seating === 'GENERAL' ? 'rgba(224,32,32,0.08)' : 'var(--surface-tertiary)',
+                            color: tk.seating === 'GENERAL' ? '#e02020' : 'var(--text-tertiary)',
                           }}
                         >
-                          {t.seating === 'GENERAL' ? 'Đứng' : 'Có chỗ'}
+                          {tk.seating === 'GENERAL' ? t.ad_ev_seating_ga_short : t.ad_ev_seating_seated_short}
                         </span>
                       </div>
                     ))}
                   </div>
                   <p style={{ fontSize: 11, lineHeight: 1.6, color: 'var(--text-quaternary)', margin: '0 0 10px' }}>
-                    Sửa trực tiếp các hạng vé đã có. Giảm số lượng chỉ bỏ được những ghế còn trống —
-                    ghế đang giữ hoặc đã bán luôn được giữ nguyên.
+                    {t.ad_ev_tickets_edit_hint}
                   </p>
                 </>
               )}
               <div className="admin-ticket-list">
-                {ticketInputs.map((t, i) => (
+                {ticketInputs.map((tk, i) => (
                   <div className="admin-ticket-row" key={i}>
-                    <input className="admin-form-input" value={t.type} onChange={(e) => updateTicketInput(i, 'type', e.target.value)} placeholder="Loại (VD: VIP)" style={{ flex: 1 }} />
-                    <input className="admin-form-input" type="number" value={t.price} onChange={(e) => updateTicketInput(i, 'price', e.target.value)} placeholder="Giá" style={{ width: 110 }} />
-                    <input className="admin-form-input" type="number" value={t.quantity} onChange={(e) => updateTicketInput(i, 'quantity', e.target.value)} placeholder="SL" style={{ width: 70 }} />
+                    <input className="admin-form-input" value={tk.type} onChange={(e) => updateTicketInput(i, 'type', e.target.value)} placeholder={t.ad_ev_ticket_type_ph} style={{ flex: 1 }} />
+                    <input className="admin-form-input" type="number" value={tk.price} onChange={(e) => updateTicketInput(i, 'price', e.target.value)} placeholder={t.ad_ev_ticket_price_ph} style={{ width: 110 }} />
+                    <input className="admin-form-input" type="number" value={tk.quantity} onChange={(e) => updateTicketInput(i, 'quantity', e.target.value)} placeholder={t.ad_ev_ticket_qty_ph} style={{ width: 70 }} />
                     <select
                       className="admin-form-input"
-                      value={t.seating}
+                      value={tk.seating}
                       onChange={(e) => updateTicketInput(i, 'seating', e.target.value)}
                       style={{ width: 110, flexShrink: 0 }}
-                      title="Vé có chỗ ngồi gắn vào sơ đồ ghế; vé đứng chỉ bán theo số lượng, không chọn chỗ."
+                      title={t.ad_ev_seating_select_title}
                     >
-                      <option value="SEATED">Có chỗ ngồi</option>
-                      <option value="GENERAL">Vé đứng</option>
+                      <option value="SEATED">{t.ad_ev_opt_seated}</option>
+                      <option value="GENERAL">{t.ad_ev_opt_ga}</option>
                     </select>
                     <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => removeTicketInput(i)} type="button">×</button>
                   </div>
                 ))}
               </div>
-              <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={addTicketInput} type="button" style={{ marginTop: 8 }}>+ Thêm loại vé</button>
+              <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={addTicketInput} type="button" style={{ marginTop: 8 }}>{t.ad_ev_add_ticket}</button>
               {editingId !== null && existingTickets.length === 0 && ticketInputs.length === 0 && (
-                <p style={{ fontSize: 12, color: '#b45309', marginTop: 6 }}>Sự kiện này chưa có loại vé — thêm ít nhất một loại để gán vào sơ đồ ghế.</p>
+                <p style={{ fontSize: 12, color: '#b45309', marginTop: 6 }}>{t.ad_ev_no_tickets_warning}</p>
               )}
             </div>
 
@@ -593,9 +593,9 @@ export default function AdminEvents() {
             )}
 
             <div className="admin-form-actions">
-              <button className="admin-btn admin-btn--ghost" onClick={() => setShowModal(false)}>Hủy</button>
+              <button className="admin-btn admin-btn--ghost" onClick={() => setShowModal(false)}>{t.ad_cancel}</button>
               <button className="admin-btn admin-btn--primary" onClick={handleSubmit} disabled={saving}>
-                {saving ? 'Đang lưu...' : editingId ? 'Cập nhật' : 'Tạo sự kiện'}
+                {saving ? t.ad_saving : editingId ? t.ad_update : t.ad_ev_create}
               </button>
             </div>
           </div>

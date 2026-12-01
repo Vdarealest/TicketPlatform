@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../../lib/api';
 import { formatCurrencyVND } from '../../../lib/format';
+import { useTranslation, fmt, type TranslationKey } from '../../../lib/i18n';
 
 interface OrderItem {
   id: number;
@@ -20,19 +21,19 @@ interface OrderItem {
   seat: { id: number; label: string } | null;
 }
 
-const STATUS_OPTIONS = [
-  { value: '', label: 'Tất cả' },
-  { value: 'HOLD', label: 'Đang giữ' },
-  { value: 'CONFIRMED', label: 'Đã thanh toán' },
-  { value: 'EXPIRED', label: 'Hết hạn' },
-  { value: 'CANCELLED', label: 'Đã hủy' },
+const STATUS_OPTIONS: { value: string; labelKey: TranslationKey }[] = [
+  { value: '', labelKey: 'ad_st_all' },
+  { value: 'HOLD', labelKey: 'ad_st_hold' },
+  { value: 'CONFIRMED', labelKey: 'ad_st_confirmed' },
+  { value: 'EXPIRED', labelKey: 'ad_st_expired' },
+  { value: 'CANCELLED', labelKey: 'ad_st_cancelled' },
 ];
 
-const STATUS_LABEL: Record<string, string> = {
-  HOLD: 'Đang giữ',
-  CONFIRMED: 'Đã thanh toán',
-  EXPIRED: 'Hết hạn',
-  CANCELLED: 'Đã hủy',
+const STATUS_KEY: Record<string, TranslationKey> = {
+  HOLD: 'ad_st_hold',
+  CONFIRMED: 'ad_st_confirmed',
+  EXPIRED: 'ad_st_expired',
+  CANCELLED: 'ad_st_cancelled',
 };
 
 const STATUS_CLASS: Record<string, string> = {
@@ -43,6 +44,8 @@ const STATUS_CLASS: Record<string, string> = {
 };
 
 export default function AdminOrders() {
+  const { t } = useTranslation();
+  const statusLabel = (s: string) => (STATUS_KEY[s] ? t[STATUS_KEY[s]] : s);
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('');
@@ -67,9 +70,9 @@ export default function AdminOrders() {
   return (
     <>
       <div className="admin-page-header">
-        <h1 className="admin-page-title">Quản lý đơn hàng</h1>
+        <h1 className="admin-page-title">{t.ad_or_title}</h1>
         <span style={{ fontSize: 13, color: '#9ea5ad' }}>
-          Tổng: {orders.length} đơn
+          {fmt(t.ad_or_total, { n: orders.length })}
         </span>
       </div>
 
@@ -80,7 +83,7 @@ export default function AdminOrders() {
             className={`admin-btn admin-btn--sm ${filter === opt.value ? 'admin-btn--primary' : 'admin-btn--ghost'}`}
             onClick={() => handleFilter(opt.value)}
           >
-            {opt.label}
+            {t[opt.labelKey]}
           </button>
         ))}
       </div>
@@ -90,7 +93,7 @@ export default function AdminOrders() {
           <div className="edp-spinner" />
         </div>
       ) : orders.length === 0 ? (
-        <div className="admin-empty">Không có đơn hàng nào.</div>
+        <div className="admin-empty">{t.ad_or_empty}</div>
       ) : (
         <div className="admin-table-wrap">
           <table className="admin-table">
@@ -98,12 +101,12 @@ export default function AdminOrders() {
               <tr>
                 <th>#</th>
                 <th>Email</th>
-                <th>Sự kiện</th>
-                <th>Loại vé</th>
-                <th>Ghế</th>
-                <th>Giá</th>
-                <th>Trạng thái</th>
-                <th>Ngày tạo</th>
+                <th>{t.ad_th_event}</th>
+                <th>{t.ad_th_ticket_type}</th>
+                <th>{t.ad_th_seat}</th>
+                <th>{t.ad_th_price}</th>
+                <th>{t.ad_th_status}</th>
+                <th>{t.ad_th_created}</th>
               </tr>
             </thead>
             <tbody>
@@ -123,7 +126,7 @@ export default function AdminOrders() {
                   </td>
                   <td>
                     <span className={`admin-badge ${STATUS_CLASS[o.status] || ''}`}>
-                      {STATUS_LABEL[o.status] || o.status}
+                      {statusLabel(o.status)}
                     </span>
                   </td>
                   <td style={{ color: '#9ea5ad', fontSize: 12 }}>
