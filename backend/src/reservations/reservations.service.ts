@@ -22,6 +22,15 @@ import { Requester, ownsReservation } from './reservation-ownership.util';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/**
+ * How long held seats are kept before the expiry worker releases them.
+ * Long enough for a bank transfer to land: with VietQR the money can arrive
+ * minutes after the buyer sends it, and a hold that expired first leaves an
+ * order that has to be refunded by hand. VNPay's own payment window is 15
+ * minutes too, so the two never disagree.
+ */
+const HOLD_MS = 15 * 60 * 1000;
+
 @Injectable()
 export class ReservationsService {
   constructor(
@@ -122,7 +131,7 @@ export class ReservationsService {
           guestToken,
           ticket: { id: ticketId },
           seat: { id: seat.id },
-          expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+          expiresAt: new Date(Date.now() + HOLD_MS),
           status: 'HOLD',
         });
         await queryRunner.manager.save(reservation);
@@ -131,7 +140,7 @@ export class ReservationsService {
         await this.reservationQueue.add(
           'expire-reservation',
           { reservationId: reservation.id },
-          { delay: 5 * 60 * 1000 },
+          { delay: HOLD_MS },
         );
       }
 
@@ -231,7 +240,7 @@ export class ReservationsService {
           guestToken,
           ticket: { id: ticketId },
           seat: null,
-          expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+          expiresAt: new Date(Date.now() + HOLD_MS),
           status: 'HOLD',
         });
         await queryRunner.manager.save(reservation);
@@ -240,7 +249,7 @@ export class ReservationsService {
         await this.reservationQueue.add(
           'expire-reservation',
           { reservationId: reservation.id },
-          { delay: 5 * 60 * 1000 },
+          { delay: HOLD_MS },
         );
       }
 

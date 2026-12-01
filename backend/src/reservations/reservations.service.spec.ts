@@ -127,7 +127,7 @@ describe('ReservationsService', () => {
       expect(queue.add).toHaveBeenCalledWith(
         'expire-reservation',
         expect.any(Object),
-        { delay: 5 * 60 * 1000 },
+        { delay: 15 * 60 * 1000 },
       );
       expect(gateway.emitTicketUpdate).toHaveBeenCalledWith('5', 10, 3);
       expect(queryRunner.commitTransaction).toHaveBeenCalled();
@@ -135,13 +135,13 @@ describe('ReservationsService', () => {
       expect(queryRunner.release).toHaveBeenCalled();
     });
 
-    it('expires holds after five minutes', async () => {
+    it('expires holds after fifteen minutes', async () => {
       const { service } = setup({ ticket: ticket(), seats: [seat(1)] });
       const before = Date.now();
       const res = await service.reserveMultipleSeats(10, [1], { userId: 7 });
       const ms = new Date(res.expiresAt).getTime() - before;
-      expect(ms).toBeGreaterThanOrEqual(5 * 60 * 1000 - 50);
-      expect(ms).toBeLessThanOrEqual(5 * 60 * 1000 + 1000);
+      expect(ms).toBeGreaterThanOrEqual(15 * 60 * 1000 - 50);
+      expect(ms).toBeLessThanOrEqual(15 * 60 * 1000 + 1000);
     });
 
     it.each([[[]], [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]]])(

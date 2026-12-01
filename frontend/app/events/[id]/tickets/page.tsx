@@ -18,7 +18,7 @@ interface SeatUpdatePayload { ticketId: number; seatId: number; status: Seat['st
 interface TicketUpdatePayload { ticketId: number; availableQuantity: number; }
 
 const MAX_SEATS = 10;
-const SESSION_DURATION = 5 * 60;
+const SESSION_DURATION = 15 * 60;
 
 const formatMMSS = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
