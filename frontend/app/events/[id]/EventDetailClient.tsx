@@ -10,6 +10,7 @@ import { cdnImage, cdnSrcSet, BLUR_BACKDROP_WIDTH } from '@/lib/image';
 import { upcomingLabel, effectiveSaleStatus } from '@/lib/eventStatus';
 import { EventDetail } from '@/lib/types';
 import { backendUrl } from '@/lib/config';
+import NotFoundView from '@/components/common/NotFoundView';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -356,10 +357,28 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
   const { t, lang } = useTranslation();
   const params = useParams();
   const [event, setEvent] = useState<EventDetail | null>(initialEvent);
+  const [loadState, setLoadState] = useState<'ok' | 'missing' | 'failed'>('ok');
 
   useEffect(() => {
-    api.get(`/events/${params.id}`).then((res) => setEvent(res.data));
+    api.get(`/events/${params.id}`)
+      .then((res) => { setEvent(res.data); setLoadState('ok'); })
+      .catch((err) => {
+        const status = err?.response?.status;
+        setLoadState(status === 404 || status === 400 ? 'missing' : 'failed');
+      });
   }, [params.id]);
+
+  // The server render usually decides this already (notFound()); this covers
+  // the case where it could not reach the API and the browser had to ask.
+  if (loadState === 'missing') return <NotFoundView kind="event" />;
+  if (!event && loadState === 'failed') {
+    return (
+      <div className="tsp-error">
+        <p>{t.edp_load_failed}</p>
+        <button type="button" className="tsp-error__link" onClick={() => window.location.reload()}>{t.ad_retry}</button>
+      </div>
+    );
+  }
 
   if (!event) {
     return (

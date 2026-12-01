@@ -7,6 +7,7 @@ import {
   Body,
   Req,
   UseGuards,
+  ParseIntPipe,
 } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -19,20 +20,20 @@ export class ReviewsController {
   constructor(private reviewsService: ReviewsService) {}
 
   @Get('event/:eventId')
-  getByEvent(@Param('eventId') eventId: string) {
-    return this.reviewsService.getByEvent(Number(eventId));
+  getByEvent(@Param('eventId', ParseIntPipe) eventId: number) {
+    return this.reviewsService.getByEvent(eventId);
   }
 
   @Post('event/:eventId')
   @UseGuards(JwtAuthGuard)
   create(
-    @Param('eventId') eventId: string,
+    @Param('eventId', ParseIntPipe) eventId: number,
     @Req() req: AuthRequest,
     @Body() body: CreateReviewDto,
   ) {
     return this.reviewsService.create(
       req.user.userId,
-      Number(eventId),
+      eventId,
       body.rating,
       body.comment,
     );
@@ -40,7 +41,7 @@ export class ReviewsController {
 
   @Delete(':id')
   @UseGuards(JwtAuthGuard)
-  delete(@Param('id') id: string, @Req() req: AuthRequest) {
-    return this.reviewsService.delete(Number(id), req.user.userId);
+  delete(@Param('id', ParseIntPipe) id: number, @Req() req: AuthRequest) {
+    return this.reviewsService.delete(id, req.user.userId);
   }
 }

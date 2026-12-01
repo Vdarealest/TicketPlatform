@@ -6,6 +6,7 @@ import {
   Param,
   Body,
   UseGuards,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
@@ -29,13 +30,13 @@ export class ContactController {
 
   @Patch(':id/read')
   @UseGuards(JwtAuthGuard, AdminGuard)
-  markRead(@Param('id') id: string) {
-    return this.contactService.markRead(Number(id));
+  markRead(@Param('id', ParseIntPipe) id: number) {
+    return this.contactService.markRead(id);
   }
 
   @Post(':id/reply')
   @UseGuards(JwtAuthGuard, AdminGuard)
-  reply(@Param('id') id: string, @Body() body: ReplyContactDto) {
-    return this.contactService.reply(Number(id), body.message);
+  reply(@Param('id', ParseIntPipe) id: number, @Body() body: ReplyContactDto) {
+    return this.contactService.reply(id, body.message);
   }
 }

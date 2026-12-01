@@ -187,6 +187,8 @@ const translations = {
     footer_navigate: 'Điều hướng',
     footer_support: 'Hỗ trợ',
     footer_home: 'Trang chủ',
+    footer_terms: 'Điều khoản dịch vụ',
+    footer_privacy: 'Chính sách bảo mật',
     footer_rights: 'Tất cả quyền được bảo lưu.',
     footer_made: 'Được tạo với',
     footer_for: 'cho trải nghiệm trực tiếp',
@@ -623,6 +625,14 @@ const translations = {
     sd_unmapped_title: 'Loại vé ngồi chưa có khu nào trên sơ đồ:',
     sd_unmapped_hint: 'Người mua sẽ thấy "Chưa mở bán chỗ ngồi" và không chọn được các loại này. Chọn một khu, đặt ô "Loại vé", lưu sơ đồ rồi bấm "Tạo ghế".',
     sd_canvas_hint: 'Kéo khu / sân khấu để di chuyển · Kéo ô trắng để đổi kích thước hoặc góc mở (khu cong) · Esc bỏ chọn · Delete xoá khu',
+    // 404
+    nf_title: 'Không tìm thấy trang',
+    nf_text: 'Đường dẫn có thể bị sai, hoặc trang này đã bị gỡ.',
+    nf_event_title: 'Không tìm thấy sự kiện',
+    nf_event_text: 'Sự kiện này không tồn tại hoặc chưa được công bố.',
+    nf_browse: 'Xem các sự kiện',
+    nf_home: 'Về trang chủ',
+    edp_load_failed: 'Không tải được sự kiện. Vui lòng thử lại.',
   },
   en: {
     // Navbar
@@ -812,6 +822,8 @@ const translations = {
     footer_navigate: 'Navigate',
     footer_support: 'Support',
     footer_home: 'Home',
+    footer_terms: 'Terms of Service',
+    footer_privacy: 'Privacy Policy',
     footer_rights: 'All rights reserved.',
     footer_made: 'Made with',
     footer_for: 'for live experiences',
@@ -1248,6 +1260,14 @@ const translations = {
     sd_unmapped_title: 'Seated ticket types with no section on the map:',
     sd_unmapped_hint: 'Buyers see "Seats not released yet" and cannot pick these. Select a section, set its "Ticket type", save the map, then press "Generate seats".',
     sd_canvas_hint: 'Drag a section or the stage to move it · drag a white handle to resize it, or to change the spread of a curved section · Esc deselects · Delete removes the section',
+    // 404
+    nf_title: 'Page not found',
+    nf_text: 'The link may be wrong, or this page has been removed.',
+    nf_event_title: 'Event not found',
+    nf_event_text: "This event doesn't exist or hasn't been published yet.",
+    nf_browse: 'Browse events',
+    nf_home: 'Back to home',
+    edp_load_failed: 'Could not load the event. Please try again.',
   },
 } as const;
 

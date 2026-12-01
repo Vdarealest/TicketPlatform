@@ -212,6 +212,21 @@ describe('Vietix API (e2e)', () => {
       );
     });
 
+    it('404s an unknown event and 400s a non-numeric id', async () => {
+      await api().get('/events/999999').expect(404);
+      await api().get('/events/abc').expect(400);
+      await api().get('/reviews/event/abc').expect(400);
+    });
+
+    it('hides a draft event from the public endpoint', async () => {
+      const [draft] = await db.query(
+        `INSERT INTO event (title, description, location, "bannerUrl", "startTime", "endTime", status)
+         VALUES ('E2E Draft', 'desc', 'Hà Nội', '', now() + interval '7 days', now() + interval '8 days', 'DRAFT')
+         RETURNING id`,
+      );
+      await api().get(`/events/${draft.id}`).expect(404);
+    });
+
     it('reports VietQR as disabled by default', async () => {
       const res = await api().get('/payments/methods').expect(200);
       const manual = process.env.VIETQR_MANUAL_CONFIRM === 'true';

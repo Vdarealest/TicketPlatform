@@ -14,6 +14,7 @@ import TicketTypeCard from '@/components/tickets/TicketTypeCard';
 import SeatMap, { getZoneColor } from '@/components/tickets/SeatMap';
 import VenueSeatMap from '@/components/tickets/VenueSeatMap';
 import { ticketAvailability } from '@/lib/ticketAvailability';
+import NotFoundView from '@/components/common/NotFoundView';
 
 interface SeatUpdatePayload { ticketId: number; seatId: number; status: Seat['status']; }
 interface TicketUpdatePayload { ticketId: number; availableQuantity: number; }
@@ -74,7 +75,11 @@ export default function TicketSelectionPage() {
     setLoading(true);
     api.get<EventDetail>(`/events/${params.id}`)
       .then((res) => { if (!active) return; setEvent(res.data); setSelectedTicket(initialTicket(res.data)); })
-      .catch(() => { if (active) setLoadError('ts_load_failed'); })
+      .catch((err) => {
+        if (!active) return;
+        const status = err?.response?.status;
+        setLoadError(status === 404 || status === 400 ? 'missing' : 'ts_load_failed');
+      })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [params.id]);
@@ -123,11 +128,6 @@ export default function TicketSelectionPage() {
       socket.off('ticket-update', handleTicketUpdate);
     };
   }, [params.id]);
-
-  const cancelAllHolds = async () => {
-    if (!reservationIdsRef.current.length) return;
-    try { await api.post('/reservations/bulk/cancel', { ids: reservationIdsRef.current, guestToken: guestTokenRef.current }); } catch {}
-  };
 
   // No countdown on this page: nothing is held while the buyer is choosing.
   // Seats are held when they press "Proceed", and the checkout page counts
@@ -227,6 +227,7 @@ export default function TicketSelectionPage() {
   };
 
   if (loading) return <div className="tsp-loading"><div className="edp-spinner" /><span>{t.loading}</span></div>;
+  if (loadError === 'missing') return <NotFoundView kind="event" />;
   if (loadError || !event) return <div className="tsp-error"><p>{loadError ? tr(t, loadError) : t.ts_event_not_found}</p><Link href={`/events/${params.id}`} className="tsp-error__link">{t.ts_back_to_event_page}</Link></div>;
   // Block direct-URL access to seat selection before sales open or after the
   // event has ended (backend also enforces this).

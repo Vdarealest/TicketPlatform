@@ -9,6 +9,7 @@ import {
   Query,
   Req,
   UseGuards,
+  ParseIntPipe,
 } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -48,8 +49,8 @@ export class AdminController {
   }
 
   @Get('events/:id')
-  getEvent(@Param('id') id: string) {
-    return this.adminService.getEvent(Number(id));
+  getEvent(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.getEvent(id);
   }
 
   @Post('events')
@@ -58,52 +59,61 @@ export class AdminController {
   }
 
   @Put('events/:id')
-  updateEvent(@Param('id') id: string, @Body() body: UpdateEventDto) {
-    return this.adminService.updateEvent(Number(id), body);
+  updateEvent(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: UpdateEventDto,
+  ) {
+    return this.adminService.updateEvent(id, body);
   }
 
   @Delete('events/:id')
-  deleteEvent(@Param('id') id: string) {
-    return this.adminService.deleteEvent(Number(id));
+  deleteEvent(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.deleteEvent(id);
   }
 
   // ─── Tickets ──────────────────────────────────────────────────────────────
 
   @Post('events/:eventId/tickets')
-  addTicket(@Param('eventId') eventId: string, @Body() body: CreateTicketDto) {
-    return this.adminService.addTicketToEvent(Number(eventId), body);
+  addTicket(
+    @Param('eventId', ParseIntPipe) eventId: number,
+    @Body() body: CreateTicketDto,
+  ) {
+    return this.adminService.addTicketToEvent(eventId, body);
   }
 
   @Put('tickets/:ticketId')
   updateTicket(
-    @Param('ticketId') ticketId: string,
+    @Param('ticketId', ParseIntPipe) ticketId: number,
     @Body() body: UpdateTicketDto,
   ) {
-    return this.adminService.updateTicket(Number(ticketId), body);
+    return this.adminService.updateTicket(ticketId, body);
   }
 
   @Delete('tickets/:ticketId')
-  deleteTicket(@Param('ticketId') ticketId: string) {
-    return this.adminService.deleteTicket(Number(ticketId));
+  deleteTicket(@Param('ticketId', ParseIntPipe) ticketId: number) {
+    return this.adminService.deleteTicket(ticketId);
   }
 
   // ─── Seat Layout ──────────────────────────────────────────────────────────
 
   @Get('events/:id/seat-layout')
-  getSeatLayout(@Param('id') id: string) {
-    return this.adminService.getSeatLayout(Number(id));
+  getSeatLayout(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.getSeatLayout(id);
   }
 
   @Put('events/:id/seat-layout')
   // The designer's layout JSON (sections, shapes, seat positions) is stored
   // as-is in a jsonb column; AdminService validates what it reads from it.
-  saveSeatLayout(@Param('id') id: string, @Body() body: SeatLayout) {
-    return this.adminService.saveSeatLayout(Number(id), body);
+  saveSeatLayout(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: SeatLayout,
+  ) {
+    return this.adminService.saveSeatLayout(id, body);
   }
 
   @Post('events/:id/generate-seats')
-  generateSeats(@Param('id') id: string) {
-    return this.adminService.generateSeatsFromLayout(Number(id));
+  generateSeats(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.generateSeatsFromLayout(id);
   }
 
   // ─── Venues ───────────────────────────────────────────────────────────────
@@ -114,8 +124,8 @@ export class AdminController {
   }
 
   @Get('venues/:id')
-  getVenue(@Param('id') id: string) {
-    return this.adminService.getVenue(Number(id));
+  getVenue(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.getVenue(id);
   }
 
   @Post('venues')
@@ -124,18 +134,24 @@ export class AdminController {
   }
 
   @Put('venues/:id')
-  updateVenue(@Param('id') id: string, @Body() body: UpdateVenueDto) {
-    return this.adminService.updateVenue(Number(id), body);
+  updateVenue(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: UpdateVenueDto,
+  ) {
+    return this.adminService.updateVenue(id, body);
   }
 
   @Delete('venues/:id')
-  deleteVenue(@Param('id') id: string) {
-    return this.adminService.deleteVenue(Number(id));
+  deleteVenue(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.deleteVenue(id);
   }
 
   @Put('venues/:id/layout')
-  saveVenueLayout(@Param('id') id: string, @Body() body: SeatLayout) {
-    return this.adminService.saveVenueLayout(Number(id), body);
+  saveVenueLayout(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: SeatLayout,
+  ) {
+    return this.adminService.saveVenueLayout(id, body);
   }
 
   // ─── Users ────────────────────────────────────────────────────────────────
@@ -146,8 +162,8 @@ export class AdminController {
   }
 
   @Get('users/:id')
-  getUserDetail(@Param('id') id: string) {
-    return this.adminService.getUserDetail(Number(id));
+  getUserDetail(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.getUserDetail(id);
   }
 
   @Post('users')
@@ -157,12 +173,12 @@ export class AdminController {
 
   @Put('users/:id')
   updateUser(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() body: UpdateUserDto,
     @Req() req: AuthRequest,
   ) {
     return this.adminService.updateUser(
-      Number(id),
+      id,
       body,
       req.user.userId,
       body.adminPassword,
@@ -171,12 +187,12 @@ export class AdminController {
 
   @Delete('users/:id')
   deleteUser(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() body: RequiredAdminPasswordDto,
     @Req() req: AuthRequest,
   ) {
     return this.adminService.deleteUser(
-      Number(id),
+      id,
       req.user.userId,
       body.adminPassword,
     );

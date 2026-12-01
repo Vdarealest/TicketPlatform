@@ -829,7 +829,8 @@
    ───────────────────────────────────────────── */
 .oz-footer {
   position: relative;
-  margin-top: 80px;
+  /* No top margin: it showed the white <body> as a band under pages with a
+     grey background. Every page root already pads its own bottom. */
   background: #0f0f0f;
   color: #fff;
   overflow: hidden;
@@ -2624,6 +2625,13 @@
   font-weight: 600;
   color: #e02020 !important;
   text-decoration: none !important;
+}
+button.tsp-error__link {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
 }
 
 .tsp-root {
@@ -6907,4 +6915,64 @@
 /* ── Dark mode: navbar leftovers ── */
 [data-theme="dark"] .onezone-nav__search--focused {
   background: var(--surface-secondary);
+}
+
+/* ── 404 (app/not-found.tsx, events/[id]/not-found.tsx) ── */
+.nf-root {
+  min-height: calc(100vh - 68px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 48px 16px;
+  text-align: center;
+  background: var(--background);
+  font-family: var(--font-sans);
+}
+.nf-code {
+  margin: 0;
+  font-size: 72px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--color-primary);
+}
+.nf-title {
+  margin: 8px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.nf-text {
+  margin: 0;
+  max-width: 420px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}
+.nf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.nf-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border-primary);
+  background: var(--surface-primary);
+  color: var(--text-primary) !important;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none !important;
+}
+.nf-btn--primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #fff !important;
 }

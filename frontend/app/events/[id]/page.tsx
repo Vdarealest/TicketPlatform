@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import EventDetailClient from './EventDetailClient';
-import { getEvent } from '@/lib/server-api';
+import { getEvent, lookupEvent } from '@/lib/server-api';
 import { ogImage } from '@/lib/image';
 import { SITE_NAME, SITE_URL } from '@/lib/site';
 import type { EventDetail } from '@/lib/types';
@@ -105,7 +106,8 @@ function eventJsonLd(event: EventDetail) {
 
 export default async function EventPage({ params }: Props) {
   const { id } = await params;
-  const event = await getEvent(id);
+  const { event, missing } = await lookupEvent(id);
+  if (missing) notFound();
 
   return (
     <>

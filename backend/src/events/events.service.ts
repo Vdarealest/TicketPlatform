@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
@@ -13,6 +13,26 @@ export interface EventFilters {
   minPrice?: number;
   maxPrice?: number;
   sort?: 'soonest' | 'latest' | 'priceAsc' | 'priceDesc';
+}
+
+/**
+ * Finished events stay listed (their pages and reviews are still useful) but
+ * always after the ones you can still go to, whatever the chosen sort, the
+ * most recently finished first. Otherwise "soonest" opened the list with a
+ * concert that ended months ago.
+ */
+export function finishedLast<T extends { startTime: Date; endTime: Date }>(
+  events: T[],
+  now = Date.now(),
+): T[] {
+  const isOver = (e: T) => new Date(e.endTime ?? e.startTime).getTime() < now;
+  const past = events
+    .filter(isOver)
+    .sort(
+      (a, b) =>
+        new Date(b.startTime).getTime() - new Date(a.startTime).getTime(),
+    );
+  return [...events.filter((e) => !isOver(e)), ...past];
 }
 
 @Injectable()
@@ -31,6 +51,9 @@ export class EventsService {
       .leftJoinAndSelect('event.tickets', 'ticket')
       .where('event.featured = true')
       .andWhere("event.status != 'DRAFT'")
+      // A finished event can stay starred in admin, but a "buy now" banner
+      // for it is a dead end.
+      .andWhere('event.endTime >= :now', { now: new Date() })
       .orderBy('event.featuredOrder', 'ASC')
       .addOrderBy('event.startTime', 'ASC')
       .take(limit)
@@ -128,7 +151,7 @@ export class EventsService {
       );
     }
 
-    return events;
+    return finishedLast(events);
   }
 
   async getCategories(): Promise<string[]> {
@@ -141,10 +164,19 @@ export class EventsService {
     return rows.map((r) => r.category).filter((c): c is string => !!c);
   }
 
-  findOne(id: number) {
-    return this.eventRepository.findOne({
+  /**
+   * One public event. A draft is "hidden from the site" (admin wording), so
+   * it 404s here just like an id that does not exist; the admin reads drafts
+   * through its own endpoint.
+   */
+  async findOne(id: number) {
+    const event = await this.eventRepository.findOne({
       where: { id },
       relations: ['tickets', 'tickets.seats', 'venue'],
     });
+    if (!event || event.status === 'DRAFT') {
+      throw new NotFoundException('Sự kiện không tồn tại.');
+    }
+    return event;
   }
 }

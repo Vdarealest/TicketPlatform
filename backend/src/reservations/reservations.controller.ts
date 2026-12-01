@@ -6,6 +6,7 @@ import {
   Body,
   Request,
   UseGuards,
+  ParseIntPipe,
 } from '@nestjs/common';
 
 import { ReservationsService } from './reservations.service';
@@ -33,8 +34,11 @@ export class ReservationsController {
 
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  getReservation(@Param('id') id: string, @Request() req: AuthRequest) {
-    return this.reservationsService.getReservation(Number(id), {
+  getReservation(
+    @Param('id', ParseIntPipe) id: number,
+    @Request() req: AuthRequest,
+  ) {
+    return this.reservationsService.getReservation(id, {
       userId: req.user.userId,
     });
   }
@@ -48,12 +52,12 @@ export class ReservationsController {
   @Post(':ticketId/bulk')
   @UseGuards(OptionalJwtAuthGuard)
   reserveBulk(
-    @Param('ticketId') ticketId: string,
+    @Param('ticketId', ParseIntPipe) ticketId: number,
     @Body() body: ReserveSeatsDto,
     @Request() req: OptionalAuthRequest,
   ) {
     return this.reservationsService.reserveMultipleSeats(
-      Number(ticketId),
+      ticketId,
       body.seatIds,
       { userId: req.user?.userId, guestEmail: body.guestEmail },
     );
@@ -62,12 +66,12 @@ export class ReservationsController {
   @Post(':ticketId/general')
   @UseGuards(OptionalJwtAuthGuard)
   reserveGeneral(
-    @Param('ticketId') ticketId: string,
+    @Param('ticketId', ParseIntPipe) ticketId: number,
     @Body() body: ReserveGeneralDto,
     @Request() req: OptionalAuthRequest,
   ) {
     return this.reservationsService.reserveGeneralAdmission(
-      Number(ticketId),
+      ticketId,
       body.quantity,
       { userId: req.user?.userId, guestEmail: body.guestEmail },
     );
@@ -100,11 +104,11 @@ export class ReservationsController {
   @Post(':id/cancel')
   @UseGuards(OptionalJwtAuthGuard)
   cancel(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() body: GuestTokenDto,
     @Request() req: OptionalAuthRequest,
   ) {
-    return this.reservationsService.cancelReservation(Number(id), {
+    return this.reservationsService.cancelReservation(id, {
       userId: req.user?.userId,
       guestToken: body?.guestToken,
     });

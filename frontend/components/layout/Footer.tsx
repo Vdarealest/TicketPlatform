@@ -16,8 +16,8 @@ export default function Footer() {
   const supportLinks = [
     { label: 'FAQ', href: '/faq' },
     { label: t.nav_contact, href: '/contact' },
-    { label: 'Terms of Service', href: '/terms' },
-    { label: 'Privacy Policy', href: '/privacy' },
+    { label: t.footer_terms, href: '/terms' },
+    { label: t.footer_privacy, href: '/privacy' },
   ];
 
   return (
