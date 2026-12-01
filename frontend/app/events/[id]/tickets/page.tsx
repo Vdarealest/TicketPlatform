@@ -13,14 +13,30 @@ import { isOnSale, upcomingLabel, effectiveSaleStatus } from '@/lib/eventStatus'
 import TicketTypeCard from '@/components/tickets/TicketTypeCard';
 import SeatMap, { getZoneColor } from '@/components/tickets/SeatMap';
 import VenueSeatMap from '@/components/tickets/VenueSeatMap';
+import { ticketAvailability } from '@/lib/ticketAvailability';
 
 interface SeatUpdatePayload { ticketId: number; seatId: number; status: Seat['status']; }
 interface TicketUpdatePayload { ticketId: number; availableQuantity: number; }
 
 const MAX_SEATS = 10;
-const SESSION_DURATION = 15 * 60;
 
-const formatMMSS = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+/** Ticket types that own at least one section of the event's drawn map. */
+function mappedTicketIds(ev: EventDetail): Set<number> | null {
+  const sections = ev.seatLayout?.sections?.length ? ev.seatLayout.sections
+    : ev.venue?.layout?.sections?.length ? ev.venue.layout.sections
+    : null;
+  return sections ? new Set(sections.map((s) => s.ticketId).filter((id): id is number => id != null)) : null;
+}
+
+/** Open on the first tier a buyer can actually buy, not merely the first one. */
+function initialTicket(ev: EventDetail): Ticket | null {
+  const mapped = mappedTicketIds(ev);
+  const tickets = ev.tickets ?? [];
+  return tickets.find((t) => {
+    const a = ticketAvailability(t, mapped);
+    return a.released && a.available > 0;
+  }) ?? tickets[0] ?? null;
+}
 
 export default function TicketSelectionPage() {
   const { t, lang } = useTranslation();
@@ -38,8 +54,6 @@ export default function TicketSelectionPage() {
   const [reservationIds, setReservationIds] = useState<number[]>([]);
   const [holdLoading, setHoldLoading] = useState(false);
   const [holdError, setHoldError] = useState<string | null>(null);
-  const [sessionDeadline] = useState(() => Date.now() + SESSION_DURATION * 1000);
-  const [sessionRemaining, setSessionRemaining] = useState(SESSION_DURATION);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [guestEmail, setGuestEmail] = useState('');
   const [guestEmailError, setGuestEmailError] = useState<string | null>(null);
@@ -59,7 +73,7 @@ export default function TicketSelectionPage() {
     let active = true;
     setLoading(true);
     api.get<EventDetail>(`/events/${params.id}`)
-      .then((res) => { if (!active) return; setEvent(res.data); if (res.data.tickets?.length) setSelectedTicket(res.data.tickets[0]); })
+      .then((res) => { if (!active) return; setEvent(res.data); setSelectedTicket(initialTicket(res.data)); })
       .catch(() => { if (active) setLoadError('ts_load_failed'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -115,21 +129,9 @@ export default function TicketSelectionPage() {
     try { await api.post('/reservations/bulk/cancel', { ids: reservationIdsRef.current, guestToken: guestTokenRef.current }); } catch {}
   };
 
-  // Session countdown
-  useEffect(() => {
-    const tick = () => {
-      const secs = Math.max(0, Math.round((sessionDeadline - Date.now()) / 1000));
-      setSessionRemaining(secs);
-      if (secs <= 0) {
-        if (reservationIdsRef.current.length) cancelAllHolds();
-        skipCancelRef.current = true;
-        router.replace(`/events/${params.id}`);
-      }
-    };
-    tick();
-    const interval = setInterval(tick, 1000);
-    return () => clearInterval(interval);
-  }, [sessionDeadline, params.id, router]);
+  // No countdown on this page: nothing is held while the buyer is choosing.
+  // Seats are held when they press "Proceed", and the checkout page counts
+  // down from the hold's real expiry on the server.
 
   // Cleanup on unmount
   useEffect(() => {
@@ -216,7 +218,7 @@ export default function TicketSelectionPage() {
       guestTokenRef.current = guestToken;
       skipCancelRef.current = true;
       const guestParam = guestToken ? `&guestToken=${encodeURIComponent(guestToken)}` : '';
-      router.push(`/checkout/bulk?ids=${ids.join(',')}&deadline=${sessionDeadline}${guestParam}`);
+      router.push(`/checkout/bulk?ids=${ids.join(',')}${guestParam}`);
     } catch (err) {
       setHoldError(apiErrorMessage(err, t.ts_hold_failed));
     } finally {
@@ -281,6 +283,8 @@ export default function TicketSelectionPage() {
     }
     return rawLayout;
   })();
+  const mapped = mappedTicketIds(event);
+  const availabilityOf = (ticket: Ticket) => ticketAvailability(ticket, mapped);
   const isGA = selectedTicket?.seating === 'GENERAL';
   const gaSoldOut = isGA && (selectedTicket?.quantity ?? 0) <= 0;
   // Stands in for "seats picked" everywhere a GA ticket has no seats at all.
@@ -290,9 +294,6 @@ export default function TicketSelectionPage() {
   const layoutZoneColor = selectedTicket && layout ? layout.sections.find((s) => s.ticketId === selectedTicket.id)?.color : undefined;
   const zoneColor = layoutZoneColor ?? (selectedTicket ? getZoneColor(selectedTicket.type, tickets.findIndex((t) => t.id === selectedTicket.id)).color : '#e02020');
   const totalPrice = selectedTicket ? selectedTicket.price * chosenCount : 0;
-
-  const sessionFormatted = formatMMSS(sessionRemaining);
-  const sessionLow = sessionRemaining <= 60;
 
   return (
     <main className="tsp-root">
@@ -345,6 +346,8 @@ export default function TicketSelectionPage() {
                       index={i}
                       color={layout?.sections.find((s) => s.ticketId === ticket.id)?.color}
                       selected={selectedTicket?.id === ticket.id}
+                      available={availabilityOf(ticket).available}
+                      released={availabilityOf(ticket).released}
                       onSelect={handleSelectTicket}
                     />
                   ))}
@@ -443,7 +446,7 @@ export default function TicketSelectionPage() {
                   </div>
                   <div className="tsp-summary__row">
                     <span>{t.ts_remaining}</span>
-                    <strong>{fmt(t.co_n_tickets, { n: selectedTicket.quantity })}</strong>
+                    <strong>{fmt(t.co_n_tickets, { n: availabilityOf(selectedTicket).available })}</strong>
                   </div>
 
                   {/* One rule, right before the number that matters */}
@@ -491,16 +494,11 @@ export default function TicketSelectionPage() {
                 {holdLoading ? <><span className="tsp-btn-spinner" /> {t.co_processing}</> : fmt(t.ts_proceed, { n: chosenCount })}
               </button>
 
+              <p className="tsp-summary__note">{t.ts_hold_note}</p>
               <p className="tsp-summary__note">{t.ts_secure_note}</p>
             </div>
           </aside>
         </div>
-      </div>
-
-      <div className={`tsp-session-bar ${sessionLow ? 'tsp-session-bar--low' : ''}`}>
-        <span className="tsp-session-bar__icon" style={{ display: 'inline-flex', animation: 'edp-spin 2s linear infinite' }}>⏳</span>
-        <strong className="tsp-session-bar__time">{sessionFormatted}</strong>
-        <span className="tsp-session-bar__label">{t.ts_hold_time_1}<br />{t.ts_hold_time_2}</span>
       </div>
     </main>
   );

@@ -46,7 +46,6 @@ function BulkCheckoutContent() {
   const { t, lang } = useTranslation();
   const searchParams = useSearchParams();
   const idsParam = searchParams.get('ids') || '';
-  const deadlineParam = searchParams.get('deadline');
   const guestToken = searchParams.get('guestToken') || undefined;
 
   const [reservations, setReservations] = useState<ReservationItem[]>([]);
@@ -108,11 +107,14 @@ function BulkCheckoutContent() {
     return () => { active = false; };
   }, [idsParam]);
 
-  // Countdown — tiếp tục từ session deadline của trang chọn vé
+  // Count down to when the server actually releases the seats: the earliest
+  // expiry among the held reservations. (It used to continue a timer started
+  // on the seat page, which drifted from the real hold and could be edited in
+  // the URL.)
   useEffect(() => {
-    if (!reservations.length) return;
-    const deadline = deadlineParam ? Number(deadlineParam) : null;
-    if (!deadline) return;
+    const held = reservations.filter((r) => r.status === 'HOLD' && r.expiresAt);
+    if (!held.length) return;
+    const deadline = Math.min(...held.map((r) => new Date(r.expiresAt).getTime()));
 
     const tick = () => {
       const secs = Math.max(0, Math.round((deadline - Date.now()) / 1000));
@@ -121,7 +123,7 @@ function BulkCheckoutContent() {
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [reservations, deadlineParam]);
+  }, [reservations]);
 
   const handlePay = async () => {
     setPayState('loading');

@@ -12,22 +12,27 @@ interface TicketTypeCardProps {
   /** Colour of this tier's zone on the seat map, so both agree. Falls back to
    *  the generated palette for events drawn without a layout. */
   color?: string;
+  /** What can still be bought (see lib/ticketAvailability). */
+  available: number;
+  /** False for a seated tier with no seats to pick yet. */
+  released: boolean;
   onSelect: (ticket: Ticket) => void;
 }
 
-export default function TicketTypeCard({ ticket, selected, index, color: zoneColor, onSelect }: TicketTypeCardProps) {
+export default function TicketTypeCard({ ticket, selected, index, color: zoneColor, available, released, onSelect }: TicketTypeCardProps) {
   const { t } = useTranslation();
-  const soldOut = ticket.quantity <= 0;
-  const lowStock = !soldOut && ticket.quantity <= 10;
+  const soldOut = available <= 0;
+  const disabled = soldOut || !released;
+  const lowStock = !soldOut && available <= 10;
   const color = zoneColor ?? getZoneColor(ticket.type, index).color;
 
   return (
     <button
       type="button"
-      onClick={() => !soldOut && onSelect(ticket)}
-      disabled={soldOut}
+      onClick={() => !disabled && onSelect(ticket)}
+      disabled={disabled}
       aria-pressed={selected}
-      className={`ttc ${selected ? 'ttc--selected' : ''} ${soldOut ? 'ttc--disabled' : ''}`}
+      className={`ttc ${selected ? 'ttc--selected' : ''} ${disabled ? 'ttc--disabled' : ''}`}
       style={
         // Only the zone colour is dynamic; the surface stays theme-driven so a
         // selected row reads the same in light and dark mode.
@@ -40,8 +45,12 @@ export default function TicketTypeCard({ ticket, selected, index, color: zoneCol
 
       <span className="ttc__text">
         <span className="ttc__name">{ticket.type}</span>
-        <span className={`ttc__qty ${lowStock ? 'ttc__qty--low' : ''} ${soldOut ? 'ttc__qty--out' : ''}`}>
-          {soldOut ? t.ttc_sold_out : fmt(lowStock ? t.ttc_low_stock : t.ttc_left, { n: ticket.quantity })}
+        <span className={`ttc__qty ${lowStock ? 'ttc__qty--low' : ''} ${disabled ? 'ttc__qty--out' : ''}`}>
+          {!released
+            ? t.ttc_not_released
+            : soldOut
+              ? t.ttc_sold_out
+              : fmt(lowStock ? t.ttc_low_stock : t.ttc_left, { n: available })}
         </span>
       </span>
 

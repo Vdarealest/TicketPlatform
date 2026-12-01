@@ -726,6 +726,7 @@ export class AdminService {
         type: t.type,
         price: t.price,
         quantity: t.quantity,
+        seating: t.seating,
         seatCount: t.seats?.length ?? 0,
       })),
     };

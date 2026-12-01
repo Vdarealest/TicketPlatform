@@ -12,6 +12,7 @@ import {
   ARC_SECTION_DEFAULTS,
 } from '@/lib/seatGeometry';
 import { apiErrorMessage } from '@/lib/api';
+import { useTranslation } from '@/lib/i18n';
 
 const CELL = 28;
 const CANVAS_W = 900;
@@ -48,7 +49,7 @@ export interface DesignerStage { x: number; y: number; w: number; h: number; }
 
 export interface DesignerLayout { sections: DesignerSection[]; stage: DesignerStage; }
 
-interface TicketOption { id: number; type: string; seatCount?: number; }
+interface TicketOption { id: number; type: string; seating?: 'SEATED' | 'GENERAL'; seatCount?: number; }
 
 interface SeatDesignerProps {
   title: string;
@@ -106,6 +107,7 @@ type DragState =
   | { kind: 'arc-resize-end-angle'; id: string; startX: number; startY: number };
 
 export default function SeatDesigner({ title, subtitle, initialSections, initialStage, tickets, emptyHint, onSave, secondaryAction }: SeatDesignerProps) {
+  const { t } = useTranslation();
   const router = useRouter();
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -409,6 +411,12 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
     }))
     .filter(t => t.capacity > 0 && t.capacity !== t.seatCount);
 
+  // Seated tiers no section points at: buyers can see them but never pick a
+  // seat (this is how a whole tier ends up unsellable).
+  const unmapped = (ticketList ?? []).filter(
+    tk => tk.seating !== 'GENERAL' && !sections.some(s => s.ticketId === tk.id),
+  );
+
   return (
     <div className="sd-root">
       <div className="sd-header">
@@ -445,6 +453,13 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
             <div className="sd-warn">
               Sự kiện này <strong>chưa có loại vé</strong> nên không thể gán vé cho khu ghế.
               Vào <Link href="/admin/events">Quản lý sự kiện</Link> → nút <strong>Sửa</strong> → &quot;+ Thêm loại vé&quot;, rồi quay lại đây.
+            </div>
+          )}
+
+          {unmapped.length > 0 && (
+            <div className="sd-warn">
+              <strong>{t.sd_unmapped_title}</strong> {unmapped.map(u => u.type).join(', ')}
+              <div>{t.sd_unmapped_hint}</div>
             </div>
           )}
 
