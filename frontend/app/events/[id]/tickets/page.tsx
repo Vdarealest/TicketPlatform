@@ -58,6 +58,10 @@ export default function TicketSelectionPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [guestEmail, setGuestEmail] = useState('');
   const [guestEmailError, setGuestEmailError] = useState<string | null>(null);
+  // The phone bar's button can fire while the summary card is off-screen;
+  // these let it bring the card (and its email box / error) into view.
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const guestEmailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setIsLoggedIn(!!localStorage.getItem('access_token'));
@@ -192,6 +196,8 @@ export default function TicketSelectionPage() {
       const email = guestEmail.trim();
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         setGuestEmailError(t.ts_email_required);
+        guestEmailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        guestEmailRef.current?.focus({ preventScroll: true });
         return;
       }
       setGuestEmailError(null);
@@ -221,6 +227,7 @@ export default function TicketSelectionPage() {
       router.push(`/checkout/bulk?ids=${ids.join(',')}${guestParam}`);
     } catch (err) {
       setHoldError(apiErrorMessage(err, t.ts_hold_failed));
+      summaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } finally {
       setHoldLoading(false);
     }
@@ -413,7 +420,7 @@ export default function TicketSelectionPage() {
 
           {/* RIGHT: summary */}
           <aside className="tsp-aside">
-            <div className="tsp-summary">
+            <div className="tsp-summary" ref={summaryRef}>
               <div className="tsp-summary__header">
                 <span className="tsp-card__step">3</span>
                 <p className="tsp-summary__label">{t.ts_summary}</p>
@@ -470,6 +477,7 @@ export default function TicketSelectionPage() {
                   <p className="tsp-guest-box__title">{t.ts_guest_title}</p>
                   <p className="tsp-guest-box__note">{t.ts_guest_note}</p>
                   <input
+                    ref={guestEmailRef}
                     type="email"
                     className="tsp-guest-box__input"
                     placeholder="email@example.com"
@@ -501,6 +509,26 @@ export default function TicketSelectionPage() {
           </aside>
         </div>
       </div>
+
+      {/* Phones: the summary card sits below a long seat map, so the total
+          and the button also live in a bar pinned to the bottom. */}
+      {selectedTicket && (
+        <div className="tsp-mbar">
+          <div className="tsp-mbar__info">
+            <span className="tsp-mbar__count">{fmt(t.co_n_tickets, { n: chosenCount })}</span>
+            <strong className="tsp-mbar__total">{formatCurrencyVND(totalPrice)}</strong>
+          </div>
+          <button
+            type="button"
+            onClick={handleProceedCheckout}
+            disabled={chosenCount === 0 || holdLoading}
+            className="tsp-reserve-btn tsp-mbar__btn"
+            style={chosenCount > 0 ? { background: zoneColor } : undefined}
+          >
+            {holdLoading ? <span className="tsp-btn-spinner" /> : t.ts_mbar_proceed}
+          </button>
+        </div>
+      )}
     </main>
   );
 }

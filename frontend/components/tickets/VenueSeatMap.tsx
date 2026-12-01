@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Seat, Ticket, SeatLayout, LayoutSection } from '@/lib/types';
 import { formatCurrencyVND } from '@/lib/format';
 import { useTranslation } from '@/lib/i18n';
@@ -40,12 +40,29 @@ interface PlacedSection {
   available: number;
 }
 
+/**
+ * On touch screens a zoomed zone is drawn at least this many pixels per SVG
+ * unit. readableGrid() gives every seat 28 units, so this makes ~38px per
+ * seat (a ~29px dot): big enough to tap. On a phone the zone then becomes
+ * wider than the screen and the canvas scrolls sideways.
+ */
+const TOUCH_PX_PER_UNIT = 1.36;
+
 export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectSeat, onZoneFocus, busy, maxSeats = 10 }: VenueSeatMapProps) {
   const { lang } = useTranslation();
   const [zoomId, setZoomId] = useState<string | null>(null);
   // Hover glow only tracked while zoomed — overview can have thousands of
   // dots, so per-seat interactivity stays scoped to the one zone in view.
   const [hoveredSeatId, setHoveredSeatId] = useState<number | null>(null);
+  const [coarsePointer, setCoarsePointer] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(pointer: coarse)');
+    const sync = () => setCoarsePointer(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   const selectedIds = new Set(selectedSeats.map((s) => s.id));
   const atMax = selectedSeats.length >= maxSeats;
@@ -140,6 +157,9 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
   }, [zoomed, view]);
 
   const totalSeats = placed.reduce((a, p) => a + p.seats.length, 0);
+  const touchZoom = coarsePointer && !!zoomed;
+  // Only worth saying when the zone really is wider than the screen.
+  const zoneWiderThanScreen = touchZoom && activeView.w * TOUCH_PX_PER_UNIT > window.innerWidth - 32;
 
   const focusZone = (secId: string, ticket: Ticket | null) => {
     setZoomId(secId);
@@ -174,17 +194,22 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
             </span>
           </>
         ) : (
-          <span className="vsm-topbar__hint">{lang === 'en' ? 'Click a zone to zoom in and pick seats' : 'Nhấn vào một khu để phóng to và chọn ghế'}</span>
+          <span className="vsm-topbar__hint">
+            {coarsePointer
+              ? (lang === 'en' ? 'Tap a zone to zoom in and pick seats' : 'Chạm vào một khu để phóng to và chọn ghế')
+              : (lang === 'en' ? 'Click a zone to zoom in and pick seats' : 'Nhấn vào một khu để phóng to và chọn ghế')}
+          </span>
         )}
       </div>
 
-      <div className="vsm-canvas-wrap">
+      <div className={`vsm-canvas-wrap ${touchZoom ? 'vsm-canvas-wrap--scroll' : ''}`}>
         {/* Remount on zoom change so the fade-in animation replays, standing in
             for the transform transition the viewBox approach can't tween. */}
         <svg
           key={zoomId ?? '__overview__'}
           className="vsm-canvas vsm-canvas--fade"
           viewBox={`${activeView.x} ${activeView.y} ${activeView.w} ${activeView.h}`}
+          style={touchZoom ? { minWidth: Math.round(activeView.w * TOUCH_PX_PER_UNIT) } : undefined}
           role="img"
         >
           <defs>
@@ -633,6 +658,12 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
             })}
           </g>
         </svg>
+
+        {zoneWiderThanScreen && (
+          <p className="vsm-swipe-hint">
+            {lang === 'en' ? '← Swipe sideways to see the whole zone →' : '← Vuốt ngang để xem hết khu →'}
+          </p>
+        )}
 
         {/* Status legend — inside the dark area so it stays readable */}
         <div className="vsm-status-legend">

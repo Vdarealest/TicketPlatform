@@ -6720,6 +6720,25 @@ button.tsp-error__link {
   width: 100%;
   height: auto;
 }
+/* Touch + zoomed: the zone is drawn wider than the screen (see
+   TOUCH_PX_PER_UNIT) and scrolls sideways; the notes under it stay put. */
+.vsm-canvas-wrap--scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.vsm-canvas-wrap--scroll .vsm-status-legend,
+.vsm-canvas-wrap--scroll .vsm-swipe-hint {
+  position: sticky;
+  left: 0;
+}
+.vsm-swipe-hint {
+  margin: 0;
+  padding: 8px 12px 0;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
 .vsm-canvas--fade {
   animation: vsm-fade-in 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -6984,4 +7003,64 @@ button.tsp-error__link {
   border-color: var(--color-primary);
   background: var(--color-primary);
   color: #fff !important;
+}
+
+/* ── Ticket page: bottom bar on phones (tickets/page.tsx) ── */
+.tsp-mbar { display: none; }
+@media (max-width: 900px) {
+  /* The bar would cover the end of the footer; give the footer room. */
+  main:has(.tsp-mbar) ~ .oz-footer { padding-bottom: 88px; }
+  .tsp-mbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--surface-primary);
+    border-top: 1px solid var(--border-primary);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.08);
+    font-family: var(--font-sans);
+  }
+  .tsp-mbar__info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .tsp-mbar__count {
+    font-size: 12px;
+    color: var(--text-tertiary);
+  }
+  .tsp-mbar__total {
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+  .tsp-mbar__btn {
+    flex: 1;
+    width: auto;
+    margin: 0;
+    min-height: 48px;
+  }
+  /* Grid/flex children default to min-width: auto, so a wide chip row would
+     stretch the whole column (and the page) instead of scrolling. */
+  .tsp-layout > *,
+  .tsp-left,
+  .tsp-card,
+  .vsm-root { min-width: 0; }
+  /* Zone list: one swipeable row of chips instead of a screen-long column. */
+  .vsm-legend {
+    display: flex;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+  }
+  .vsm-legend-item {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
 }
