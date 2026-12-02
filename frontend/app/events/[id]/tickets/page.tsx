@@ -12,6 +12,7 @@ import { useTranslation, fmt, tr } from '@/lib/i18n';
 import { isOnSale, upcomingLabel, effectiveSaleStatus } from '@/lib/eventStatus';
 import TicketTypeCard from '@/components/tickets/TicketTypeCard';
 import GaTierRow from '@/components/tickets/GaTierRow';
+import SelectionTimer from '@/components/tickets/SelectionTimer';
 import SeatMap, { getZoneColor } from '@/components/tickets/SeatMap';
 import VenueSeatMap from '@/components/tickets/VenueSeatMap';
 import HallSeatMap, { isHallLayout } from '@/components/tickets/HallSeatMap';
@@ -23,6 +24,8 @@ interface SeatUpdatePayload { ticketId: number; seatId: number; status: Seat['st
 interface TicketUpdatePayload { ticketId: number; availableQuantity: number; }
 
 const MAX_SEATS = 10;
+/** Time to choose before the choice is cleared (the hourglass). */
+const CHOOSE_MINUTES = 10;
 
 /**
  * Open on the first tier a buyer can actually buy, not merely the first one.
@@ -58,6 +61,10 @@ export default function TicketSelectionPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [guestEmail, setGuestEmail] = useState('');
   const [guestEmailError, setGuestEmailError] = useState<string | null>(null);
+  // Hourglass: each round is a fresh countdown; when one runs out the
+  // choice is cleared and the buyer starts again.
+  const [timerRound, setTimerRound] = useState(0);
+  const [timeUp, setTimeUp] = useState(false);
   const guestEmailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -457,6 +464,40 @@ export default function TicketSelectionPage() {
           <span>{gaOnly ? t.ts_hold_note_ga : t.ts_hold_note} {t.ts_secure_note}</span>
         </p>
       </div>
+
+      {!timeUp && tickets.length > 0 && (
+        <SelectionTimer
+          key={timerRound}
+          minutes={CHOOSE_MINUTES}
+          onExpire={() => {
+            if (holdLoading) return;
+            setSelectedSeats([]);
+            setGaQuantity(1);
+            if (gaOnly) setSelectedTicket(null);
+            setHoldError(null);
+            setTimeUp(true);
+          }}
+        />
+      )}
+      {timeUp && (
+        <div className="tsp-timeup" role="dialog" aria-modal="true" aria-labelledby="timeup-title">
+          <div className="tsp-timeup__box">
+            <svg width="44" height="44" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M7 3h10M7 21h10M8 3c0 4 4 5 4 9s-4 5-4 9M16 3c0 4-4 5-4 9s4 5 4 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+            <h2 id="timeup-title">{t.ts_timeup_title}</h2>
+            <p>{fmt(t.ts_timeup_body, { min: CHOOSE_MINUTES })}</p>
+            <button
+              type="button"
+              className="tsp-reserve-btn"
+              autoFocus
+              onClick={() => { setTimeUp(false); setTimerRound((r) => r + 1); }}
+            >
+              {t.ts_timeup_retry}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* What is chosen, the total and the button: always in reach */}
       <div className="tsp-bar">

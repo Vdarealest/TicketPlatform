@@ -323,6 +323,11 @@ const translations = {
     ttc_see_all: 'Xem tất cả',
     ttc_see_less: 'Thu gọn',
     ts_buy: 'Mua vé',
+    ts_timer_label: 'Thời gian chọn vé',
+    ts_timer_aria: 'Còn {time} để chọn vé',
+    ts_timeup_title: 'Hết thời gian chọn vé',
+    ts_timeup_body: 'Đã quá {min} phút nên lựa chọn của bạn được bỏ, để người khác cũng có thể chọn. Bấm Chọn lại để bắt đầu lại.',
+    ts_timeup_retry: 'Chọn lại',
     ts_guest_placeholder: 'Email nhận vé',
     ts_ga_back_to_map: 'Muốn ngồi ghế? Chọn một hạng vé ngồi ở trên để mở sơ đồ.',
     // Forgot password + payment result
@@ -1017,6 +1022,11 @@ const translations = {
     ttc_see_all: 'See all',
     ttc_see_less: 'Show less',
     ts_buy: 'Buy tickets',
+    ts_timer_label: 'Time to choose',
+    ts_timer_aria: '{time} left to choose your tickets',
+    ts_timeup_title: 'Time is up',
+    ts_timeup_body: 'More than {min} minutes went by, so your choice was cleared to let others pick too. Press Start again to choose anew.',
+    ts_timeup_retry: 'Start again',
     ts_guest_placeholder: 'Email for your tickets',
     ts_ga_back_to_map: 'Want a seat? Pick a seated tier above to open the map.',
     // Forgot password + payment result

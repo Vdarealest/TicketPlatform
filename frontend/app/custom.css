@@ -7769,3 +7769,90 @@ button.tsp-error__link {
   font-variant-numeric: tabular-nums;
 }
 .gat--picked .gat__qty { border-color: var(--tier); }
+
+/* ── Booking page hourglass (SelectionTimer) and the time-up dialog ── */
+.tsp-timer {
+  position: fixed;
+  right: 24px;
+  bottom: 104px;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 104px;
+  padding: 12px 14px 10px;
+  border-radius: 14px;
+  background: #e02020;
+  color: #fff;
+  box-shadow: 0 10px 28px rgba(224, 32, 32, 0.35);
+  font-family: var(--font-sans);
+  text-align: center;
+}
+.tsp-timer__icon { animation: tsp-hourglass 2.4s ease-in-out infinite; }
+.tsp-timer__time {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.tsp-timer__label {
+  max-width: 84px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.tsp-timer--low { animation: tsp-timer-pulse 1s ease-in-out infinite; }
+@keyframes tsp-hourglass {
+  0%, 70% { transform: rotate(0); }
+  85%, 100% { transform: rotate(180deg); }
+}
+@keyframes tsp-timer-pulse {
+  50% { box-shadow: 0 0 0 8px rgba(224, 32, 32, 0.25); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tsp-timer__icon, .tsp-timer--low { animation: none; }
+}
+@media (max-width: 720px) {
+  /* A slim pill under the header; the bottom bar is busy on phones. */
+  .tsp-timer {
+    top: 128px;
+    bottom: auto;
+    right: 12px;
+    flex-direction: row;
+    gap: 6px;
+    min-width: 0;
+    padding: 6px 12px 6px 8px;
+    border-radius: 999px;
+  }
+  .tsp-timer__icon { width: 20px; height: 20px; }
+  .tsp-timer__time { font-size: 16px; }
+  .tsp-timer__label { display: none; }
+}
+
+.tsp-timeup {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.55);
+}
+.tsp-timeup__box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(420px, 100%);
+  padding: 28px 24px 24px;
+  border-radius: 18px;
+  background: var(--surface-primary);
+  color: var(--text-primary);
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+.tsp-timeup__box svg { color: #e02020; }
+.tsp-timeup__box h2 { margin: 0; font-size: 19px; font-weight: 800; }
+.tsp-timeup__box p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
+.tsp-timeup__box .tsp-reserve-btn { width: 100%; margin-top: 8px; background: #e02020; }
