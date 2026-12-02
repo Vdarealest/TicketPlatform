@@ -265,10 +265,18 @@ export default function TicketSelectionPage() {
       if (pool.length === 0) continue; // tier has no seats yet — nothing to check
 
       const start = cursor.get(sec.ticketId) ?? 0;
-      const count = sec.rows * sec.seatsPerRow;
+      const positioned = sec.seatCount != null;
+      const count = positioned ? sec.seatCount! : sec.rows * sec.seatsPerRow;
       const slice = pool.slice(start, start + count);
       cursor.set(sec.ticketId, start + slice.length);
       if (slice.length !== count) return null;
+
+      // Seats placed by their own row/col (a hall plan with gaps): each one
+      // just has to fall inside its block.
+      if (positioned) {
+        if (slice.some((s) => s.row < 0 || s.row >= sec.rows || s.col < 0 || s.col >= sec.seatsPerRow)) return null;
+        continue;
+      }
 
       // A section drawn sideways has its lettered rows running down the
       // columns, so the seat number comes from the row instead.

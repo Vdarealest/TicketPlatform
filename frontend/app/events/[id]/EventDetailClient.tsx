@@ -907,6 +907,19 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
               : <p className="edp-desc__text edp-desc__text--empty">{t.edp_no_description}</p>}
           </section>
 
+          {/* The organiser's own seat map and tier benefit sheets */}
+          {!!event.mapImages?.length && (
+            <section className="edp-info edp-mapimgs">
+              <h2 className="edp-section-title">{t.edp_map_images}</h2>
+              {event.mapImages.map((src, i) => (
+                <a key={src} href={src} target="_blank" rel="noopener noreferrer" className="edp-mapimgs__item">
+                  <img src={src} alt={`${t.edp_map_images} ${i + 1}`} loading="lazy" decoding="async" />
+                </a>
+              ))}
+              <p className="edp-mapimgs__hint">{t.edp_map_images_hint}</p>
+            </section>
+          )}
+
         </div>
 
         {/* Right: where it is */}

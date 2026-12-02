@@ -58,6 +58,9 @@ export interface LayoutSection {
   endAngle?: number;
   startLabel: string;
   color: string;
+  // Set when the block has gaps: this many seats, each drawn at its own
+  // row/col (seats imported from a real hall plan). Absent: a full grid.
+  seatCount?: number;
 }
 
 export interface SeatLayout {
@@ -83,6 +86,8 @@ export interface EventDetail {
   endTime?: string;
   tickets: Ticket[];
   seatLayout?: SeatLayout | null;
+  /** The organiser's seat map / tier benefit images. */
+  mapImages?: string[] | null;
   venue?: Venue | null;
   status?: 'DRAFT' | 'UPCOMING' | 'ON_SALE';
   saleOpenAt?: string | null;

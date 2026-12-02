@@ -87,12 +87,16 @@ export default function VenueSeatMap({ layout: rawLayout, tickets, selectedSeats
       if (ticket) {
         const pool = sortedByTicket.get(ticket.id) ?? [];
         const start = cursor.get(ticket.id) ?? 0;
-        const count = sec.rows * sec.seatsPerRow;
+        // seatCount: a block with gaps (aisles, short rows, as in a real
+        // hall); its seats carry their own row/col. Otherwise the grid is
+        // full and seats fill it row by row.
+        const positioned = sec.seatCount != null;
+        const count = positioned ? sec.seatCount! : sec.rows * sec.seatsPerRow;
         const slice = pool.slice(start, start + count);
         cursor.set(ticket.id, start + slice.length);
         slice.forEach((seat, i) => {
-          const r = Math.floor(i / sec.seatsPerRow);
-          const c = i % sec.seatsPerRow;
+          const r = positioned ? seat.row : Math.floor(i / sec.seatsPerRow);
+          const c = positioned ? seat.col : i % sec.seatsPerRow;
           const { cx, cy } = seatLocalPos(sec, r, c);
           seats.push({ seat, cx, cy, r, c });
         });
@@ -177,6 +181,25 @@ export default function VenueSeatMap({ layout: rawLayout, tickets, selectedSeats
     .map((p, i) => ({ p, i }))
     .sort((a, b) => tierIndex(a.p.ticket) - tierIndex(b.p.ticket) || a.i - b.i)
     .map(({ p }) => p);
+  // One chip per tier. A hall plan can split a tier into many blocks (two
+  // wings, a balcony…); listing every block buried the price list. The chip
+  // opens the tier's biggest block; any block can still be tapped on the map.
+  const legendTiers = [...legendOrder.reduce((acc, p) => {
+    const key = p.ticket!.id;
+    const g = acc.get(key) ?? { ticket: p.ticket!, parts: [] as typeof legendOrder };
+    g.parts.push(p);
+    return acc.set(key, g);
+  }, new Map<number, { ticket: Ticket; parts: typeof legendOrder }>()).values()].map(({ ticket, parts }) => {
+    const main = parts.reduce((a, b) => (b.seats.length > a.seats.length ? b : a));
+    return {
+      ticket,
+      main,
+      ids: new Set(parts.map((p) => p.sec.id)),
+      name: parts.length === 1 ? main.sec.label : ticket.type,
+      available: parts.reduce((a, p) => a + p.available, 0),
+      total: parts.reduce((a, p) => a + p.seats.length, 0),
+    };
+  });
   const touchZoom = coarsePointer && !!zoomed;
   // Only worth saying when the zone really is wider than the screen.
   const zoneWiderThanScreen = touchZoom && activeView.w * TOUCH_PX_PER_UNIT > window.innerWidth - 32;
@@ -725,19 +748,22 @@ export default function VenueSeatMap({ layout: rawLayout, tickets, selectedSeats
 
       {/* Zone legend: click to zoom */}
       <div className="vsm-legend">
-        {legendOrder.map(({ sec, ticket, seats, available }) => (
-          <button
-            key={sec.id}
-            type="button"
-            className={`vsm-legend-item ${zoomId === sec.id ? 'vsm-legend-item--active' : ''} ${dimmed(ticket) ? 'vsm-legend-item--dimmed' : ''}`}
-            onClick={() => (zoomId === sec.id ? setZoomId(null) : focusZone(sec.id, ticket))}
-          >
-            <span className="vsm-legend-dot" style={{ background: sec.color, boxShadow: `0 0 0 3px ${sec.color}30` }} />
-            <span className="vsm-legend-name">{sec.label}</span>
-            <span className="vsm-legend-qty">{available}/{seats.length}</span>
-            <span className="vsm-legend-price" style={{ color: sec.color }}>{formatCurrencyVND(ticket!.price)}</span>
-          </button>
-        ))}
+        {legendTiers.map(({ ticket, main, ids, name, available, total }) => {
+          const active = zoomId != null && ids.has(zoomId);
+          return (
+            <button
+              key={ticket.id}
+              type="button"
+              className={`vsm-legend-item ${active ? 'vsm-legend-item--active' : ''} ${dimmed(ticket) ? 'vsm-legend-item--dimmed' : ''}`}
+              onClick={() => (active ? setZoomId(null) : focusZone(main.sec.id, ticket))}
+            >
+              <span className="vsm-legend-dot" style={{ background: main.sec.color, boxShadow: `0 0 0 3px ${main.sec.color}30` }} />
+              <span className="vsm-legend-name">{name}</span>
+              <span className="vsm-legend-qty">{available}/{total}</span>
+              <span className="vsm-legend-price" style={{ color: main.sec.color }}>{formatCurrencyVND(ticket.price)}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Selection banner */}
