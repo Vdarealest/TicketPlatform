@@ -38,7 +38,8 @@ const PERSPECTIVE_THRESHOLDS: Thresholds = {
 const OPENAI_THRESHOLDS: Thresholds = {
   hate: [0.4, 0.8],
   'hate/threatening': [0.3, 0.6],
-  harassment: [0.5, 0.85],
+  // Insults go to the admin queue rather than being refused outright.
+  harassment: [0.5, 0.95],
   'harassment/threatening': [0.3, 0.6],
   sexual: [0.5, 0.85],
   'sexual/minors': [0.2, 0.5],

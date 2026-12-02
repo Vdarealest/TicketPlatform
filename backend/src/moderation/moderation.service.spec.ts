@@ -179,7 +179,7 @@ describe('ModerationService', () => {
     it('falls back to OpenAI when Perspective does not support the language', async () => {
       fetchMock
         .mockResolvedValueOnce(unsupported)
-        .mockResolvedValueOnce(openai({ harassment: 0.9 }));
+        .mockResolvedValueOnce(openai({ harassment: 0.97 }));
       const r = await service.assess('ban tổ chức toàn lũ ăn hại, đồ vô dụng');
       expect(r).toMatchObject({ verdict: 'block', source: 'openai' });
       expect(fetchMock).toHaveBeenCalledTimes(2);
