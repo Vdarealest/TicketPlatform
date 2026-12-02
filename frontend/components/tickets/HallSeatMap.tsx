@@ -43,6 +43,15 @@ interface HallSeatMapProps {
 interface Dot { seat: Seat; ticket: Ticket; x: number; y: number; color: string }
 interface RowName { x: number; y: number; text: string; anchor: 'start' | 'end' }
 
+/** Dark or light digits, whichever reads better on the tier colour. */
+function inkOn(hex: string) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return 'is-light';
+  const n = parseInt(m[1], 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.6 ? 'is-dark' : 'is-light';
+}
+
 /** "VIPA" → "VIP A": the row part of a seat label, spaced as halls print it. */
 const rowOf = (label: string) => label.replace(/\d+$/, '').replace(/^VIP(?=\S)/i, 'VIP ');
 
@@ -224,12 +233,22 @@ export default function HallSeatMap({ layout: rawLayout, tickets, selectedSeats,
               />
             );
           })}
-          {selectedSeats.map((s) => {
-            const d = byId.get(s.id);
-            return d ? (
-              <path key={s.id} className="hsm__tick" d={`M${d.x - 4.5} ${d.y + 0.5} l3 3 l6 -6.5`} />
-            ) : null;
-          })}
+          {/* Seat numbers on the dots; clicks go through to the seat. */}
+          <g className="hsm__nums" aria-hidden="true">
+            {dots.map((d) => {
+              const selected = selectedIds.has(d.seat.id);
+              const taken = d.seat.status !== 'AVAILABLE' && !selected;
+              return (
+                <text
+                  key={d.seat.id}
+                  x={d.x} y={d.y}
+                  className={selected ? 'is-selected' : taken ? 'is-taken' : inkOn(d.color)}
+                >
+                  {d.seat.label.match(/\d+$/)?.[0] ?? ''}
+                </text>
+              );
+            })}
+          </g>
         </svg>
       </div>
       <div className="hsm__foot">

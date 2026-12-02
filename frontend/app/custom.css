@@ -7565,14 +7565,19 @@ button.tsp-error__link {
   stroke: #fff;
   stroke-width: 2.5;
 }
-.hsm__tick {
-  fill: none;
-  stroke: #111;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.hsm__nums text {
+  font-size: 9px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
   pointer-events: none;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
 }
+.hsm__nums .is-dark { fill: rgba(0, 0, 0, 0.72); }
+.hsm__nums .is-light { fill: rgba(255, 255, 255, 0.92); }
+.hsm__nums .is-taken { fill: rgba(255, 255, 255, 0.35); }
+.hsm__nums .is-selected { fill: #111; font-weight: 800; }
 .hsm__foot {
   display: flex;
   flex-wrap: wrap;
