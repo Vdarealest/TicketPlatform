@@ -27,6 +27,7 @@
     "migration:check": "npm run typeorm -- migration:generate src/migrations/SchemaDrift --check",
     "migration:baseline": "ts-node src/database/mark-baseline.ts",
     "seed:test": "ts-node src/database/seed-test-data.ts",
+    "seed:1zone": "ts-node src/database/seed-1zone.ts",
     "migration:run:prod": "typeorm -d dist/data-source.js migration:run",
     "migration:baseline:prod": "node dist/database/mark-baseline.js"
   },

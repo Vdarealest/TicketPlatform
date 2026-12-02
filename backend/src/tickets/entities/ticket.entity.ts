@@ -34,6 +34,17 @@ export class Ticket {
   @Column({ type: 'varchar', default: 'SEATED' })
   seating: 'SEATED' | 'GENERAL';
 
+  /** What the tier includes ("Vé bao gồm: fansign, photocard…"). */
+  @Column({ type: 'text', nullable: true })
+  description: string | null;
+
+  /**
+   * The tier's colour ("#e8c46a"). Used for the tier when the seat map does
+   * not give it one (standing tiers, events without a drawn map).
+   */
+  @Column({ type: 'varchar', length: 9, nullable: true })
+  color: string | null;
+
   @OneToMany(() => Seat, (seat) => seat.ticket)
   seats: Seat[];
 }

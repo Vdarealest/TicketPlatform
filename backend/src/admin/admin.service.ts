@@ -331,6 +331,8 @@ export class AdminService {
       price: number;
       quantity: number;
       seating?: 'SEATED' | 'GENERAL';
+      description?: string;
+      color?: string;
     },
   ) {
     const event = await this.eventsRepo.findOne({
@@ -344,6 +346,8 @@ export class AdminService {
       price: data.price,
       quantity: data.quantity,
       seating: data.seating === 'GENERAL' ? 'GENERAL' : 'SEATED',
+      description: data.description?.trim() || null,
+      color: data.color ?? null,
       event,
     });
     const savedTicket = await this.ticketsRepo.save(ticket);
@@ -381,7 +385,13 @@ export class AdminService {
    */
   async updateTicket(
     ticketId: number,
-    data: Partial<{ type: string; price: number; quantity: number }>,
+    data: Partial<{
+      type: string;
+      price: number;
+      quantity: number;
+      description: string;
+      color: string;
+    }>,
   ) {
     const ticket = await this.ticketsRepo.findOne({
       where: { id: ticketId },
@@ -390,6 +400,11 @@ export class AdminService {
     if (!ticket) throw new NotFoundException('Loại vé không tồn tại.');
 
     const patch: Partial<Ticket> = {};
+
+    if (data.description !== undefined) {
+      patch.description = String(data.description).trim() || null;
+    }
+    if (data.color !== undefined) patch.color = data.color || null;
 
     if (data.type !== undefined) {
       const type = String(data.type).trim();

@@ -8,6 +8,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -42,6 +43,15 @@ export class CreateTicketDto {
   @IsOptional()
   @IsIn(SEATING)
   seating?: (typeof SEATING)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000, { message: 'Mô tả quyền lợi tối đa 2000 ký tự.' })
+  description?: string;
+
+  @IsOptional()
+  @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'Màu phải có dạng #RRGGBB.' })
+  color?: string;
 }
 
 // Seating is fixed once a tier exists (switching would orphan seats/holds).
@@ -61,6 +71,15 @@ export class UpdateTicketDto {
   @Min(0, { message: 'Số lượng vé phải là số nguyên không âm.' })
   @Max(100_000)
   quantity?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000, { message: 'Mô tả quyền lợi tối đa 2000 ký tự.' })
+  description?: string;
+
+  @IsOptional()
+  @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'Màu phải có dạng #RRGGBB.' })
+  color?: string;
 }
 
 // ─── Events ────────────────────────────────────────────────────────────────
