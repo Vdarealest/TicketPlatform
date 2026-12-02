@@ -1,7 +1,7 @@
 'use client';
 
 import { Ticket } from '@/lib/types';
-import { formatCurrencyVND } from '@/lib/format';
+import { formatCurrencyVND, displayTierName } from '@/lib/format';
 import { getZoneColor } from './SeatMap';
 import { useTranslation, fmt } from '@/lib/i18n';
 
@@ -44,7 +44,7 @@ export default function TicketTypeCard({ ticket, selected, index, color: zoneCol
       <span className="ttc__dot" style={{ background: color }} />
 
       <span className="ttc__text">
-        <span className="ttc__name">{ticket.type}</span>
+        <span className="ttc__name">{displayTierName(ticket.type)}</span>
         <span className={`ttc__qty ${lowStock ? 'ttc__qty--low' : ''} ${disabled ? 'ttc__qty--out' : ''}`}>
           {!released
             ? t.ttc_not_released

@@ -6,7 +6,7 @@ import Link from 'next/link';
 
 import api, { apiErrorMessage } from '@/lib/api';
 import { useTranslation, translateCategory, fmt } from '@/lib/i18n';
-import { formatCurrencyVND } from '@/lib/format';
+import { formatCurrencyVND, displayTierName } from '@/lib/format';
 import { ticketColorMap } from '@/lib/seatColors';
 import { ticketAvailability, mappedTicketIds, layoutSections } from '@/lib/ticketAvailability';
 import { cdnImage, cdnSrcSet, BLUR_BACKDROP_WIDTH } from '@/lib/image';
@@ -288,7 +288,10 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
       )}
 
       {!eventEnded && (
-        <p className="edp-review-form__msg edp-review-form__msg--info" style={{ marginBottom: 16 }}>
+        <p className="edp-reviews__later">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 1.8l1.8 3.7 4 .6-2.9 2.8.7 4L8 11l-3.6 1.9.7-4L2.2 6.1l4-.6L8 1.8z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/>
+          </svg>
           {t.edp_review_after}
         </p>
       )}
@@ -376,7 +379,13 @@ function SaleAction({ event }: { event: EventDetail }) {
         <Link href={`/events/${event.id}/tickets`} className="edp-stage__cta">
           {t.edp_select_ticket}
         </Link>
-        <p className="edp-stage__note">{t.edp_secure_note}</p>
+        <p className="edp-stage__note">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 1.5 2.5 3.5v4c0 3.4 2.3 6 5.5 7 3.2-1 5.5-3.6 5.5-7v-4L8 1.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/>
+            <path d="m5.5 8 1.8 1.8L10.8 6.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+          {t.edp_secure_note}
+        </p>
       </>
     );
   }
@@ -518,7 +527,7 @@ function TicketTiers({ event, onSale }: { event: EventDetail; onSale: boolean })
                     aria-hidden="true"
                   />
                   <span className="edp-ticket-types__main">
-                    <span className="edp-ticket-types__name">{ticket.type}</span>
+                    <span className="edp-ticket-types__name">{displayTierName(ticket.type)}</span>
                     <span className="edp-ticket-types__left">
                       {state === 'off'
                         ? t.edp_tier_not_released
@@ -684,7 +693,12 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
                   </svg>
                   <div>
                     <span className="edp-stage__fact-key">{lang === 'en' ? 'Venue' : 'Địa điểm'}</span>
-                    <span className="edp-stage__fact-val">{event.location}</span>
+                    <span className="edp-stage__fact-val">
+                      {venueName || event.location}
+                      {venueName && event.location && venueName !== event.location && (
+                        <span className="edp-stage__fact-sub">{event.location}</span>
+                      )}
+                    </span>
                   </div>
                 </div>
               )}
