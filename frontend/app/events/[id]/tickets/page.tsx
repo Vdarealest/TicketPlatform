@@ -347,13 +347,14 @@ export default function TicketSelectionPage() {
         {gaOnly ? (
           /* Standing only: the poster beside the list of tiers, each with
              its own quantity. One tier per booking. */
+          <>
+          <p className="tsp-ga__lead">{t.ts_ga_lead}</p>
           <div className="tsp-ga">
             <img
               src={cdnImage(event.bannerUrl, 800)}
               alt="" className="tsp-ga__poster"
             />
             <div className="tsp-ga__list">
-              <p className="tsp-ga__lead">{t.ts_ga_lead}</p>
               {ordered.map((ticket) => (
                 <GaTierRow
                   key={ticket.id}
@@ -367,6 +368,7 @@ export default function TicketSelectionPage() {
               ))}
             </div>
           </div>
+          </>
         ) : <>
         {/* Tiers across the top: what each costs and includes */}
         {tickets.length === 0 ? <p className="tsp-empty-text">{t.ts_none_on_sale}</p> : (

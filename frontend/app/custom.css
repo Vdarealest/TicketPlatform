@@ -7626,14 +7626,13 @@ button.tsp-error__link {
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: 28px;
   align-items: start;
-  margin-top: 24px;
 }
 .tsp-ga__poster {
   position: sticky;
   top: 96px;
+  /* Whole poster at its own shape: banners come portrait and landscape. */
   width: 100%;
-  aspect-ratio: 4 / 5;
-  object-fit: cover;
+  height: auto;
   border-radius: 16px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
 }
@@ -7644,12 +7643,13 @@ button.tsp-error__link {
   min-width: 0;
 }
 .tsp-ga__lead {
-  margin: 0 0 2px;
+  margin: 24px 0 14px;
   font-size: 13.5px;
   color: var(--text-secondary);
 }
 @media (max-width: 820px) {
-  .tsp-ga { grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
+  .tsp-ga { grid-template-columns: minmax(0, 1fr); }
+  .tsp-ga__lead { margin-top: 16px; }
   /* The header already shows the poster small. */
   .tsp-ga__poster { display: none; }
 }
