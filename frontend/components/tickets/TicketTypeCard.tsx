@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Ticket } from '@/lib/types';
 import { formatCurrencyVND, displayTierName } from '@/lib/format';
 import { getZoneColor } from './SeatMap';
@@ -9,7 +10,7 @@ interface TicketTypeCardProps {
   ticket: Ticket;
   selected: boolean;
   index: number;
-  /** Colour of this tier's zone on the seat map, so both agree. Falls back to
+  /** Colour of this tier's seats on the map, so both agree. Falls back to
    *  the generated palette for events drawn without a layout. */
   color?: string;
   /** What can still be bought (see lib/ticketAvailability). */
@@ -19,32 +20,35 @@ interface TicketTypeCardProps {
   onSelect: (ticket: Ticket) => void;
 }
 
+/** One tier across the top of the booking page: name, price, what it includes. */
 export default function TicketTypeCard({ ticket, selected, index, color: zoneColor, available, released, onSelect }: TicketTypeCardProps) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   const soldOut = available <= 0;
   const disabled = soldOut || !released;
   const lowStock = !soldOut && available <= 10;
   const color = zoneColor ?? getZoneColor(ticket.type, index).color;
+  const description = ticket.description?.trim();
+  // Roughly three lines of the card; shorter text needs no toggle.
+  const long = !!description && description.length > 110;
 
   return (
-    <button
-      type="button"
-      onClick={() => !disabled && onSelect(ticket)}
-      disabled={disabled}
-      aria-pressed={selected}
+    <div
       className={`ttc ${selected ? 'ttc--selected' : ''} ${disabled ? 'ttc--disabled' : ''}`}
-      style={
-        // Only the zone colour is dynamic; the surface stays theme-driven so a
-        // selected row reads the same in light and dark mode.
-        selected
-          ? { borderColor: color, boxShadow: `0 0 0 4px ${color}1f` }
-          : undefined
-      }
+      style={{ '--tier': color } as React.CSSProperties}
     >
-      <span className="ttc__dot" style={{ background: color }} />
-
-      <span className="ttc__text">
-        <span className="ttc__name">{displayTierName(ticket.type)}</span>
+      <button
+        type="button"
+        className="ttc__pick"
+        onClick={() => !disabled && onSelect(ticket)}
+        disabled={disabled}
+        aria-pressed={selected}
+      >
+        <span className="ttc__head">
+          <span className="ttc__bar" />
+          <span className="ttc__name">{displayTierName(ticket.type)}</span>
+          <span className="ttc__price">{formatCurrencyVND(ticket.price)}</span>
+        </span>
         <span className={`ttc__qty ${lowStock ? 'ttc__qty--low' : ''} ${disabled ? 'ttc__qty--out' : ''}`}>
           {!released
             ? t.ttc_not_released
@@ -52,22 +56,17 @@ export default function TicketTypeCard({ ticket, selected, index, color: zoneCol
               ? t.ttc_sold_out
               : fmt(lowStock ? t.ttc_low_stock : t.ttc_left, { n: available })}
         </span>
-      </span>
-
-      <span className="ttc__price" style={selected ? { color } : undefined}>
-        {formatCurrencyVND(ticket.price)}
-      </span>
-
-      <span
-        className="ttc__radio"
-        style={selected ? { borderColor: color, background: color } : undefined}
-      >
-        {selected && (
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-            <path d="M2 6l3 3 5-6" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        )}
-      </span>
-    </button>
+      </button>
+      {description && (
+        <p className={`ttc__desc ${open ? 'ttc__desc--open' : ''}`}>
+          {description}
+        </p>
+      )}
+      {long && (
+        <button type="button" className="ttc__more" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          {open ? t.ttc_see_less : t.ttc_see_all}
+        </button>
+      )}
+    </div>
   );
 }

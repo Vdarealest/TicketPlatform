@@ -66,6 +66,8 @@ export interface LayoutSection {
 export interface SeatLayout {
   sections: LayoutSection[];
   stage?: { x: number; y: number; w: number; h: number };
+  /** Other labelled boxes in the hall, e.g. the sound desk (FOH). */
+  marks?: { label: string; x: number; y: number; w: number; h: number }[];
 }
 
 // List endpoints return the same shape; `type` is a legacy field some rows
