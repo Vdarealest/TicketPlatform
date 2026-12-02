@@ -122,13 +122,11 @@ async function main() {
     );
     const banner = poster?.bannerUrl ?? '';
 
-    // Ended yesterday: both test users hold a paid ticket, so they can review.
+    // Ended yesterday: every test account holds a paid ticket, so any of
+    // them can review it.
     const pastId = await upsertEvent(PAST_EVENT, -27, 3, banner);
     const pastTicket = await upsertGaTicket(pastId, 0);
-    const reviewers = [
-      ids['tester.user@vietix.test'],
-      ids['tester.user2@vietix.test'],
-    ];
+    const reviewers = USERS.map((u) => ids[u.email]);
     await dataSource.query(`DELETE FROM review WHERE "eventId" = $1`, [pastId]);
     await dataSource.query(`DELETE FROM reservation WHERE "ticketId" = $1`, [
       pastTicket,
