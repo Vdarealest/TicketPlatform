@@ -369,16 +369,30 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
  * The single buy CTA in the hero card, plus the note under it. Keeps the three
  * sale states (on sale / ended / not open yet) described in one place.
  */
-function SaleAction({ event }: { event: EventDetail }) {
+function SaleAction({ event, price }: { event: EventDetail; price: string | null }) {
   const { t, lang } = useTranslation();
   const status = effectiveSaleStatus(event);
+  // Price and button share one row, like a checkout bar.
+  const row = (button: React.ReactNode) => (
+    <div className="edp-stage__buy">
+      {price && (
+        <div className="edp-stage__price">
+          <span className="edp-stage__price-key">{t.edp_price_from}</span>
+          <span className="edp-stage__price-val">{price}</span>
+        </div>
+      )}
+      {button}
+    </div>
+  );
 
   if (status === 'ON_SALE') {
     return (
       <>
-        <Link href={`/events/${event.id}/tickets`} className="edp-stage__cta">
-          {t.edp_select_ticket}
-        </Link>
+        {row(
+          <Link href={`/events/${event.id}/tickets`} className="edp-stage__cta">
+            {t.edp_select_ticket}
+          </Link>,
+        )}
         <p className="edp-stage__note">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M8 1.5 2.5 3.5v4c0 3.4 2.3 6 5.5 7 3.2-1 5.5-3.6 5.5-7v-4L8 1.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/>
@@ -393,9 +407,11 @@ function SaleAction({ event }: { event: EventDetail }) {
   if (status === 'ENDED') {
     return (
       <>
-        <button className="edp-stage__cta edp-stage__cta--off" disabled>
-          {lang === 'en' ? 'Sale ended' : 'Đã kết thúc'}
-        </button>
+        {row(
+          <button className="edp-stage__cta edp-stage__cta--off" disabled>
+            {lang === 'en' ? 'Sale ended' : 'Đã kết thúc'}
+          </button>,
+        )}
         <p className="edp-stage__note">
           🏁 {lang === 'en' ? 'This event has ended.' : 'Sự kiện này đã kết thúc.'}
         </p>
@@ -405,9 +421,11 @@ function SaleAction({ event }: { event: EventDetail }) {
 
   return (
     <>
-      <button className="edp-stage__cta edp-stage__cta--off" disabled>
-        {lang === 'en' ? 'Not on sale yet' : 'Chưa mở bán'}
-      </button>
+      {row(
+        <button className="edp-stage__cta edp-stage__cta--off" disabled>
+          {lang === 'en' ? 'Not on sale yet' : 'Chưa mở bán'}
+        </button>,
+      )}
       <p className="edp-stage__note">
         ⏳ {upcomingLabel(event.saleOpenAt, lang === 'en' ? 'en' : 'vi')}
       </p>
@@ -694,7 +712,7 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
                   <div>
                     <span className="edp-stage__fact-key">{lang === 'en' ? 'Venue' : 'Địa điểm'}</span>
                     <span className="edp-stage__fact-val">
-                      {venueName || event.location}
+                      <span className="edp-stage__fact-name" title={venueName || event.location}>{venueName || event.location}</span>
                       {venueName && event.location && venueName !== event.location && (
                         <span className="edp-stage__fact-sub">{event.location}</span>
                       )}
@@ -706,15 +724,8 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
 
             <div className="edp-stage__divider" />
 
-            {formattedMinPrice && (
-              <div className="edp-stage__price">
-                <span className="edp-stage__price-key">{t.edp_price_from}</span>
-                <span className="edp-stage__price-val">{formattedMinPrice}</span>
-              </div>
-            )}
-
             <div ref={heroCtaRef}>
-              <SaleAction event={event} />
+              <SaleAction event={event} price={formattedMinPrice} />
             </div>
           </div>
         </div>
