@@ -47,6 +47,8 @@ interface PlanSection {
 interface SeatPlan {
   stage: { x: number; y: number; w: number; h: number };
   sections: PlanSection[];
+  /** Other labelled boxes in the hall, e.g. the sound desk (FOH). */
+  marks?: { label: string; x: number; y: number; w: number; h: number }[];
 }
 
 interface SourceEvent {
@@ -201,7 +203,7 @@ async function saveSeatPlan(
     );
   }
   await tx.query(`UPDATE event SET "seatLayout" = $1 WHERE id = $2`, [
-    JSON.stringify({ stage: plan.stage, sections }),
+    JSON.stringify({ stage: plan.stage, sections, marks: plan.marks }),
     eventId,
   ]);
 }
