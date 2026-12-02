@@ -8,6 +8,8 @@ import dataSource from '../data-source';
  * review / moderation cases can be repeated.
  *
  *   npm run seed:test
+ *   npm run seed:test -- you@example.com   (also give existing accounts a
+ *                                           ticket to the ended event)
  *
  * Refuses to touch anything but a local database.
  */
@@ -127,6 +129,15 @@ async function main() {
     const pastId = await upsertEvent(PAST_EVENT, -27, 3, banner);
     const pastTicket = await upsertGaTicket(pastId, 0);
     const reviewers = USERS.map((u) => ids[u.email]);
+    const extra = process.argv.slice(2).map((e) => e.trim().toLowerCase());
+    for (const email of extra) {
+      const [found] = await rows<{ id: number }>(
+        `SELECT id FROM "user" WHERE lower(email) = $1`,
+        [email],
+      );
+      if (found) reviewers.push(found.id);
+      else console.warn(`  No account with email ${email}; skipped.`);
+    }
     await dataSource.query(`DELETE FROM review WHERE "eventId" = $1`, [pastId]);
     await dataSource.query(`DELETE FROM reservation WHERE "ticketId" = $1`, [
       pastTicket,
@@ -149,6 +160,7 @@ async function main() {
     console.log('Test data ready.\n');
     console.log(`  Password for all test accounts: ${TEST_PASSWORD}`);
     for (const u of USERS) console.log(`  ${u.role.padEnd(5)} ${u.email}`);
+    if (extra.length) console.log(`  Also given a ticket: ${extra.join(', ')}`);
     console.log(`\n  Ended event (for reviews):   /events/${pastId}`);
     console.log(`  Standing-ticket event:       /events/${gaId}`);
   } finally {
