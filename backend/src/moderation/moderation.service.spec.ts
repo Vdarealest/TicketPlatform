@@ -12,6 +12,22 @@ const scores = (s: Record<string, number>) => ({
   text: () => Promise.resolve(''),
 });
 
+const openai = (s: Record<string, number>) => ({
+  ok: true,
+  status: 200,
+  json: () => Promise.resolve({ results: [{ category_scores: s }] }),
+  text: () => Promise.resolve(''),
+});
+
+const unsupported = {
+  ok: false,
+  status: 400,
+  text: () =>
+    Promise.resolve(
+      '{"error":{"details":[{"errorType":"LANGUAGE_NOT_SUPPORTED_BY_ATTRIBUTE"}]}}',
+    ),
+};
+
 describe('ModerationService', () => {
   const service = new ModerationService();
   const realFetch = global.fetch;
@@ -25,6 +41,7 @@ describe('ModerationService', () => {
 
   afterEach(() => {
     delete process.env.PERSPECTIVE_API_KEY;
+    delete process.env.OPENAI_API_KEY;
     global.fetch = realFetch;
   });
 
@@ -64,14 +81,7 @@ describe('ModerationService', () => {
   });
 
   it('falls back to the word list for an unsupported language (Vietnamese)', async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 400,
-      text: () =>
-        Promise.resolve(
-          '{"error":{"details":[{"errorType":"LANGUAGE_NOT_SUPPORTED_BY_ATTRIBUTE"}]}}',
-        ),
-    });
+    fetchMock.mockResolvedValue(unsupported);
     expect((await service.assess('Sự kiện rất hay')).verdict).toBe('allow');
     expect((await service.assess('tổ chức như đm')).verdict).toBe('flag');
   });
@@ -96,6 +106,94 @@ describe('ModerationService', () => {
     expect(body).toMatchObject({
       comment: { text: 'Great show' },
       doNotStore: true,
+    });
+  });
+
+  describe('OpenAI moderation', () => {
+    beforeEach(() => {
+      delete process.env.PERSPECTIVE_API_KEY;
+      process.env.OPENAI_API_KEY = 'sk-test';
+    });
+
+    it('allows a clean review and keeps the highest score as toxicity', async () => {
+      fetchMock.mockResolvedValue(openai({ harassment: 0.03, hate: 0.01 }));
+      const r = await service.assess('Âm thanh rất hay, tổ chức chuyên nghiệp');
+      expect(r).toMatchObject({ verdict: 'allow', toxicity: 0.03 });
+    });
+
+    it('flags harassment in Vietnamese', async () => {
+      fetchMock.mockResolvedValue(openai({ harassment: 0.72, hate: 0.1 }));
+      const r = await service.assess('ban tổ chức toàn lũ ăn hại');
+      expect(r).toMatchObject({ verdict: 'flag', source: 'openai' });
+      expect(r.reason).toBe('openai:harassment:0.72');
+    });
+
+    it('blocks hate speech', async () => {
+      fetchMock.mockResolvedValue(openai({ hate: 0.91 }));
+      expect((await service.assess('...')).verdict).toBe('block');
+    });
+
+    it('does not flag ordinary event slang about violence', async () => {
+      fetchMock.mockResolvedValue(openai({ violence: 0.45 }));
+      expect((await service.assess('the band killed it')).verdict).toBe(
+        'allow',
+      );
+    });
+
+    it('sends the key as a bearer token and the multilingual model', async () => {
+      fetchMock.mockResolvedValue(openai({ hate: 0 }));
+      await service.assess('Great show');
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe('https://api.openai.com/v1/moderations');
+      expect(init.headers.Authorization).toBe('Bearer sk-test');
+      expect(JSON.parse(init.body)).toEqual({
+        model: 'omni-moderation-latest',
+        input: 'Great show',
+      });
+    });
+
+    it('never fails a review when OpenAI is down or rejects the key', async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        text: () => Promise.resolve(''),
+      });
+      expect((await service.assess('Great show')).verdict).toBe('allow');
+      fetchMock.mockRejectedValueOnce(new Error('network'));
+      expect((await service.assess('tổ chức như đm')).verdict).toBe('flag');
+    });
+  });
+
+  describe('with both keys', () => {
+    beforeEach(() => {
+      process.env.OPENAI_API_KEY = 'sk-test';
+    });
+
+    it('uses Perspective when it can score, without calling OpenAI', async () => {
+      fetchMock.mockResolvedValue(scores({ TOXICITY: 0.8 }));
+      const r = await service.assess('the organisers are clowns');
+      expect(r.source).toBe('perspective');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to OpenAI when Perspective does not support the language', async () => {
+      fetchMock
+        .mockResolvedValueOnce(unsupported)
+        .mockResolvedValueOnce(openai({ harassment: 0.9 }));
+      const r = await service.assess('ban tổ chức toàn lũ ăn hại, đồ vô dụng');
+      expect(r).toMatchObject({ verdict: 'block', source: 'openai' });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('falls back to OpenAI when Perspective is gone (after the shutdown)', async () => {
+      fetchMock
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          text: () => Promise.resolve(''),
+        })
+        .mockResolvedValueOnce(openai({ hate: 0.5 }));
+      expect((await service.assess('...')).source).toBe('openai');
     });
   });
 });

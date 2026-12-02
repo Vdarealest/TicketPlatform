@@ -49,6 +49,7 @@ const CATEGORY_KEY: Record<string, TranslationKey> = {
 /**
  * "wordlist:insult:óc chó"      → "Word list · Insult · “óc chó”"
  * "perspective:INSULT:0.81"     → "AI (Perspective) · INSULT 0.81"
+ * "openai:harassment:0.72"      → "AI (OpenAI) · harassment 0.72"
  */
 function describeReason(reason: string | null, t: Record<string, string>) {
   if (!reason) return null;
@@ -58,6 +59,7 @@ function describeReason(reason: string | null, t: Record<string, string>) {
     return `${t.ad_rv_src_wordlist} · ${cat} · “${detail}”`;
   }
   if (source === 'perspective') return `${t.ad_rv_src_ai} · ${kind} ${detail}`;
+  if (source === 'openai') return `${t.ad_rv_src_openai} · ${kind} ${detail}`;
   return reason;
 }
 
