@@ -86,7 +86,8 @@ export class AuthService {
     const existingUser = await this.usersRepository.findOne({
       where: { email },
     });
-    if (existingUser) throw new BadRequestException('Email already exists');
+    if (existingUser)
+      throw new BadRequestException('Email này đã được sử dụng.');
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const user = this.usersRepository.create({
@@ -101,10 +102,11 @@ export class AuthService {
   async login(email: string, password: string) {
     const user = await this.usersRepository.findOne({ where: { email } });
     if (!user || !user.password)
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException('Email hoặc mật khẩu không đúng.');
 
     const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) throw new UnauthorizedException('Invalid credentials');
+    if (!isMatch)
+      throw new UnauthorizedException('Email hoặc mật khẩu không đúng.');
 
     return this.issueSession(user);
   }

@@ -98,7 +98,7 @@ describe('AuthService', () => {
     it('rejects an unknown email with the same error (no account enumeration)', async () => {
       const { service } = setup();
       await expect(service.login('ghost@example.com', 'x')).rejects.toThrow(
-        'Invalid credentials',
+        'Email hoặc mật khẩu không đúng.',
       );
     });
 
