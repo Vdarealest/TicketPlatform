@@ -1,4 +1,4 @@
-import { IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class CreateReviewDto {
   @IsInt({ message: 'Đánh giá phải từ 1 đến 5 sao.' })
@@ -11,4 +11,11 @@ export class CreateReviewDto {
   @IsString()
   @MaxLength(5000)
   comment: string;
+}
+
+export class SetReviewStatusDto {
+  @IsIn(['APPROVED', 'REJECTED'], {
+    message: 'Trạng thái phải là APPROVED hoặc REJECTED.',
+  })
+  status: 'APPROVED' | 'REJECTED';
 }

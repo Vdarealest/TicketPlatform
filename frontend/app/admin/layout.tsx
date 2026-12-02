@@ -80,6 +80,15 @@ const NAV_ITEMS: NavItem[] = [
       </svg>
     ),
   },
+  {
+    href: '/admin/reviews',
+    labelKey: 'ad_nav_reviews',
+    icon: (
+      <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">
+        <path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z" />
+      </svg>
+    ),
+  },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -90,6 +99,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [loading, setLoading] = useState(true);
   const [userEmail, setUserEmail] = useState('');
   const [pendingContacts, setPendingContacts] = useState(0);
+  const [pendingReviews, setPendingReviews] = useState(0);
 
   useEffect(() => {
     const token = localStorage.getItem('access_token');
@@ -113,9 +123,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         })
         .catch(() => {});
     };
+    // Reviews held back by moderation, waiting for an admin.
+    const fetchReviewCount = () => {
+      api.get('/reviews/admin/pending-count')
+        .then((r) => setPendingReviews(Number(r.data?.pending) || 0))
+        .catch(() => {});
+    };
     fetchCount();
-    const interval = setInterval(fetchCount, 30000);
-    return () => clearInterval(interval);
+    fetchReviewCount();
+    const interval = setInterval(() => { fetchCount(); fetchReviewCount(); }, 30000);
+    window.addEventListener('reviews-changed', fetchReviewCount);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('reviews-changed', fetchReviewCount);
+    };
   }, [authorized]);
 
   if (loading || !authorized) {
@@ -134,7 +155,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <nav className="adm-nav">
           {NAV_ITEMS.map((item) => {
             const isActive = item.exact ? pathname === item.href : pathname.startsWith(item.href);
-            const isContact = item.href === '/admin/contacts';
+            const badge = item.href === '/admin/contacts' ? pendingContacts
+              : item.href === '/admin/reviews' ? pendingReviews
+              : 0;
             return (
               <Link
                 key={item.href}
@@ -143,9 +166,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               >
                 <span className="adm-nav-icon">{item.icon}</span>
                 {t[item.labelKey]}
-                {isContact && pendingContacts > 0 && (
-                  <span className="adm-nav-noti">{pendingContacts}</span>
-                )}
+                {badge > 0 && <span className="adm-nav-noti">{badge}</span>}
               </Link>
             );
           })}

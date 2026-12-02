@@ -18,22 +18,17 @@ const VN_TZ = 'Asia/Ho_Chi_Minh';
 
 const AVATAR_COLORS = ['#e02020', '#0f35ff', '#007aff', '#34aadc', '#10b981', '#f59e0b', '#8b5cf6'];
 
-function avatarColor(str: string) {
-  return AVATAR_COLORS[str.charCodeAt(0) % AVATAR_COLORS.length];
+// Reviews no longer carry the reviewer's email (it was public), so colour
+// and initials come from the user id and the display name.
+function avatarColor(userId: number) {
+  return AVATAR_COLORS[userId % AVATAR_COLORS.length];
 }
 
-function userInitials(name: string | null, email: string) {
-  if (name) {
-    const parts = name.trim().split(/\s+/);
-    return parts.length >= 2
-      ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
-      : name.slice(0, 2).toUpperCase();
-  }
-  const local = email.split('@')[0];
-  const parts = local.split(/[._-]/);
+function userInitials(name: string) {
+  const parts = name.trim().split(/\s+/);
   return parts.length >= 2
-    ? (parts[0][0] + parts[1][0]).toUpperCase()
-    : local.slice(0, 2).toUpperCase();
+    ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+    : name.slice(0, 2).toUpperCase();
 }
 
 function decodeJwt(token: string) {
@@ -84,8 +79,8 @@ function StarRating({ rating }: { rating: number }) {
 
 interface ReviewUser {
   id: number;
-  name: string | null;
-  email: string;
+  /** Display name from the API; never the email. */
+  name: string;
   avatarUrl: string | null;
 }
 
@@ -95,6 +90,11 @@ interface ReviewItem {
   comment: string;
   createdAt: string;
   user: ReviewUser;
+}
+
+/** The viewer's own review, whatever moderation decided about it. */
+interface MyReview extends ReviewItem {
+  status: 'APPROVED' | 'PENDING' | 'REJECTED';
 }
 
 // ─── review section ───────────────────────────────────────────────────────────
@@ -110,6 +110,7 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
   const [submitting, setSubmitting] = useState(false);
   const [formMsg, setFormMsg] = useState<{ type: 'error' | 'success' | 'info'; text: string } | null>(null);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
+  const [mine, setMine] = useState<MyReview | null>(null);
 
   // Read once per mount; a lazy initializer keeps Date.now() out of render.
   const [now] = useState(() => Date.now());
@@ -125,6 +126,7 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
       setReviews(res.data.reviews);
       setTotal(res.data.total);
       setAvgRating(res.data.avgRating);
+      setMine(res.data.mine ?? null);
     } catch { /* ignore */ }
   }, [eventId]);
 
@@ -138,9 +140,9 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
     }
   }, [fetchReviews]);
 
-  const alreadyReviewed = currentUserId
+  const alreadyReviewed = !!mine || (currentUserId
     ? reviews.some((r) => r.user.id === currentUserId)
-    : false;
+    : false);
 
   const handleSubmit = async () => {
     if (rating === 0) { setFormMsg({ type: 'error', text: t.edp_review_select_star }); return; }
@@ -149,8 +151,11 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
     setSubmitting(true);
     setFormMsg(null);
     try {
-      await api.post(`/reviews/event/${eventId}`, { rating, comment });
-      setFormMsg({ type: 'success', text: t.edp_review_thanks });
+      const res = await api.post(`/reviews/event/${eventId}`, { rating, comment });
+      // Moderation may hold it back for an admin instead of publishing it.
+      setFormMsg(res.data?.status === 'PENDING'
+        ? { type: 'info', text: t.edp_review_pending_sent }
+        : { type: 'success', text: t.edp_review_thanks });
       setRating(0);
       setComment('');
       fetchReviews();
@@ -250,7 +255,11 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
 
       {eventEnded && isLoggedIn && alreadyReviewed && (
         <p className="edp-review-form__msg edp-review-form__msg--info" style={{ marginBottom: 16 }}>
-          {t.edp_review_already}
+          {mine?.status === 'PENDING'
+            ? t.edp_review_pending
+            : mine?.status === 'REJECTED'
+              ? t.edp_review_rejected
+              : t.edp_review_already}
         </p>
       )}
 
@@ -261,19 +270,19 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
             const avatarSrc = r.user.avatarUrl
               ? backendUrl(r.user.avatarUrl)
               : null;
-            const displayName = r.user.name || r.user.email.split('@')[0];
+            const displayName = r.user.name;
 
             return (
               <div key={r.id} className="edp-review-card">
                 <div className="edp-review-card__top">
                   <div
                     className="edp-review-card__avatar"
-                    style={avatarSrc ? undefined : { background: avatarColor(r.user.email) }}
+                    style={avatarSrc ? undefined : { background: avatarColor(r.user.id) }}
                   >
                     {avatarSrc ? (
                       <img src={avatarSrc} alt="" />
                     ) : (
-                      userInitials(r.user.name, r.user.email)
+                      userInitials(r.user.name)
                     )}
                   </div>
                   <div className="edp-review-card__info">

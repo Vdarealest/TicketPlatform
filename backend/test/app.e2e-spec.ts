@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
+import { JwtService } from '@nestjs/jwt';
 
 // Boots the real app against a real, migrated Postgres + Redis.
 //
@@ -589,6 +590,144 @@ describe('Vietix API (e2e)', () => {
         `UPDATE ticket SET quantity = quantity + 1 WHERE id = $1`,
         [ticketId],
       );
+    });
+  });
+
+  describe('review moderation', () => {
+    // Three ticket holders of a finished event, each allowed one review.
+    const people: { email: string; token: string; id: number }[] = [];
+    let pastEventId: number;
+    let adminToken: string;
+    const as = (t: string) => ({ Authorization: `Bearer ${t}` });
+
+    beforeAll(async () => {
+      const [ev] = await db.query(
+        `INSERT INTO event (title, description, location, "bannerUrl", "startTime", "endTime", status)
+         VALUES ('E2E Past Show', 'desc', 'Hà Nội', '', now() - interval '3 days', now() - interval '2 days', 'ON_SALE')
+         RETURNING id`,
+      );
+      pastEventId = ev.id;
+      const [tk] = await db.query(
+        `INSERT INTO ticket (type, price, quantity, seating, "eventId") VALUES ('GA', 100000, 0, 'GENERAL', $1) RETURNING id`,
+        [pastEventId],
+      );
+      // Created in the DB and signed directly: /auth/register is rate
+      // limited, and the auth flow has its own tests above.
+      const jwt = app.get(JwtService);
+      for (const name of ['clean', 'rude', 'vile']) {
+        const mail = `mod-${name}-${Date.now()}@example.com`;
+        const [u] = await db.query(
+          `INSERT INTO "user" (email) VALUES ($1) RETURNING id`,
+          [mail],
+        );
+        await db.query(
+          `INSERT INTO reservation ("userId", "ticketId", status, "expiresAt") VALUES ($1, $2, 'CONFIRMED', now())`,
+          [u.id, tk.id],
+        );
+        people.push({
+          email: mail,
+          token: jwt.sign({ sub: u.id, email: mail }),
+          id: u.id,
+        });
+      }
+      await db.query(`UPDATE "user" SET role = 'ADMIN' WHERE id = $1`, [
+        people[0].id,
+      ]);
+      adminToken = people[0].token;
+    });
+
+    it('publishes a clean review straight away', async () => {
+      const res = await api()
+        .post(`/reviews/event/${pastEventId}`)
+        .set(as(people[0].token))
+        .send({
+          rating: 5,
+          comment: 'Âm thanh tuyệt vời, tổ chức chuyên nghiệp',
+        })
+        .expect(201);
+      expect(res.body.status).toBe('APPROVED');
+    });
+
+    it('holds a rude review for an admin, visible only to its author', async () => {
+      const res = await api()
+        .post(`/reviews/event/${pastEventId}`)
+        .set(as(people[1].token))
+        .send({
+          rating: 1,
+          comment: 'Ban tổ chức óc chó, xếp hàng mất 2 tiếng',
+        })
+        .expect(201);
+      expect(res.body.status).toBe('PENDING');
+
+      const anon = await api().get(`/reviews/event/${pastEventId}`).expect(200);
+      expect(anon.body.total).toBe(1);
+      expect(anon.body.mine).toBeNull();
+
+      const author = await api()
+        .get(`/reviews/event/${pastEventId}`)
+        .set(as(people[1].token))
+        .expect(200);
+      expect(author.body.mine).toMatchObject({ status: 'PENDING' });
+    });
+
+    it('refuses a vile review and stores nothing', async () => {
+      const res = await api()
+        .post(`/reviews/event/${pastEventId}`)
+        .set(as(people[2].token))
+        .send({ rating: 1, comment: 'đ.ụ m.á cái sự kiện này' })
+        .expect(400);
+      expect(res.body.message).toMatch(/không thể đăng/);
+      const [{ count }] = await db.query(
+        `SELECT count(*)::int AS count FROM review WHERE "userId" = $1`,
+        [people[2].id],
+      );
+      expect(count).toBe(0);
+    });
+
+    it('never exposes reviewer emails publicly', async () => {
+      const res = await api().get(`/reviews/event/${pastEventId}`).expect(200);
+      const raw = JSON.stringify(res.body);
+      for (const p of people) expect(raw).not.toContain(p.email);
+      expect(res.body.reviews[0].user).not.toHaveProperty('email');
+    });
+
+    it('admin queue: only admins, and approving publishes the review', async () => {
+      await api()
+        .get('/reviews/admin?status=PENDING')
+        .set(as(people[1].token))
+        .expect(403);
+
+      const queue = await api()
+        .get('/reviews/admin?status=PENDING')
+        .set(as(adminToken))
+        .expect(200);
+      const held = queue.body.find(
+        (r: { user: { id: number } }) => r.user.id === people[1].id,
+      );
+      expect(held.moderationReason).toMatch(/^wordlist:insult/);
+
+      const count = await api()
+        .get('/reviews/admin/pending-count')
+        .set(as(adminToken))
+        .expect(200);
+      expect(count.body.pending).toBeGreaterThanOrEqual(1);
+
+      await api()
+        .patch(`/reviews/admin/${held.id}`)
+        .set(as(adminToken))
+        .send({ status: 'PUBLISHED' })
+        .expect(400);
+      await api()
+        .patch(`/reviews/admin/${held.id}`)
+        .set(as(adminToken))
+        .send({ status: 'APPROVED' })
+        .expect(200);
+
+      const after = await api()
+        .get(`/reviews/event/${pastEventId}`)
+        .expect(200);
+      expect(after.body.total).toBe(2);
+      expect(after.body.avgRating).toBe(3);
     });
   });
 

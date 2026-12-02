@@ -2,26 +2,66 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Delete,
   Param,
   Body,
+  Query,
   Req,
   UseGuards,
   ParseIntPipe,
+  BadRequestException,
 } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
+import { AdminGuard } from '../auth/guards/admin.guard';
 import { ReviewsService } from './reviews.service';
-import type { AuthRequest } from '../auth/auth-request';
-import { CreateReviewDto } from './dto/create-review.dto';
+import type { AuthRequest, OptionalAuthRequest } from '../auth/auth-request';
+import { CreateReviewDto, SetReviewStatusDto } from './dto/create-review.dto';
+import type { ReviewStatus } from './entities/review.entity';
+
+const STATUSES: ReviewStatus[] = ['APPROVED', 'PENDING', 'REJECTED'];
 
 @Controller('reviews')
 export class ReviewsController {
   constructor(private reviewsService: ReviewsService) {}
 
+  // ── Admin moderation queue (declared before ':id' routes) ──
+
+  @Get('admin')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  listForAdmin(@Query('status') status?: string) {
+    if (status && !STATUSES.includes(status as ReviewStatus)) {
+      throw new BadRequestException('Trạng thái không hợp lệ.');
+    }
+    return this.reviewsService.listForAdmin(status as ReviewStatus | undefined);
+  }
+
+  @Get('admin/pending-count')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  pendingCount() {
+    return this.reviewsService.countPending();
+  }
+
+  @Patch('admin/:id')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  setStatus(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: SetReviewStatusDto,
+  ) {
+    return this.reviewsService.setStatus(id, body.status);
+  }
+
+  // ── Public ──
+
   @Get('event/:eventId')
-  getByEvent(@Param('eventId', ParseIntPipe) eventId: number) {
-    return this.reviewsService.getByEvent(eventId);
+  @UseGuards(OptionalJwtAuthGuard)
+  getByEvent(
+    @Param('eventId', ParseIntPipe) eventId: number,
+    @Req() req: OptionalAuthRequest,
+  ) {
+    return this.reviewsService.getByEvent(eventId, req.user?.userId ?? null);
   }
 
   @Post('event/:eventId')

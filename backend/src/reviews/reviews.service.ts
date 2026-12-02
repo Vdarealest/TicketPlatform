@@ -7,9 +7,33 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
-import { Review } from './entities/review.entity';
+import { Review, ReviewStatus } from './entities/review.entity';
 import { Event } from '../events/entities/event.entity';
 import { Reservation } from '../reservations/entities/reservation.entity';
+import { User } from '../users/entities/user.entity';
+import { ModerationService } from '../moderation/moderation.service';
+
+/**
+ * The name shown next to a review. Reviews are public, so this never reveals
+ * the email address: a user without a name gets "Khách hàng #id".
+ */
+export function publicName(user: Pick<User, 'id' | 'name'>): string {
+  return user.name?.trim() || `Khách hàng #${user.id}`;
+}
+
+function publicReview(r: Review) {
+  return {
+    id: r.id,
+    rating: r.rating,
+    comment: r.comment,
+    createdAt: r.createdAt,
+    user: {
+      id: r.user.id,
+      name: publicName(r.user),
+      avatarUrl: r.user.avatarUrl,
+    },
+  };
+}
 
 @Injectable()
 export class ReviewsService {
@@ -22,6 +46,8 @@ export class ReviewsService {
 
     @InjectRepository(Reservation)
     private reservationRepository: Repository<Reservation>,
+
+    private moderation: ModerationService,
   ) {}
 
   async create(
@@ -76,24 +102,42 @@ export class ReviewsService {
       throw new BadRequestException('Bạn đã đánh giá sự kiện này rồi.');
     }
 
+    // Screened before anything is stored: a blocked comment is never saved.
+    const text = comment.trim();
+    const check = await this.moderation.assess(text);
+    if (check.verdict === 'block') {
+      throw new BadRequestException(
+        'Nhận xét có ngôn từ thô tục, xúc phạm hoặc thù ghét nên không thể đăng. Vui lòng sửa lại.',
+      );
+    }
+
     const review = this.reviewRepository.create({
       user: { id: userId },
       event: { id: eventId },
       rating,
-      comment: comment.trim(),
+      comment: text,
+      status: check.verdict === 'flag' ? 'PENDING' : 'APPROVED',
+      moderationReason: check.reason,
+      toxicity: check.toxicity,
     });
 
     await this.reviewRepository.save(review);
 
-    return this.reviewRepository.findOne({
+    const saved = await this.reviewRepository.findOneOrFail({
       where: { id: review.id },
       relations: ['user'],
     });
+    return { ...publicReview(saved), status: saved.status };
   }
 
-  async getByEvent(eventId: number) {
+  /**
+   * Approved reviews of an event, plus — for a logged-in viewer — their own
+   * review whatever its status, so they can see that it is waiting for an
+   * admin instead of being offered the form again.
+   */
+  async getByEvent(eventId: number, viewerId?: number | null) {
     const reviews = await this.reviewRepository.find({
-      where: { event: { id: eventId } },
+      where: { event: { id: eventId }, status: 'APPROVED' },
       relations: ['user'],
       order: { createdAt: 'DESC' },
     });
@@ -102,21 +146,18 @@ export class ReviewsService {
     const avgRating =
       total > 0 ? reviews.reduce((sum, r) => sum + r.rating, 0) / total : 0;
 
+    const mine = viewerId
+      ? await this.reviewRepository.findOne({
+          where: { event: { id: eventId }, user: { id: viewerId } },
+          relations: ['user'],
+        })
+      : null;
+
     return {
-      reviews: reviews.map((r) => ({
-        id: r.id,
-        rating: r.rating,
-        comment: r.comment,
-        createdAt: r.createdAt,
-        user: {
-          id: r.user.id,
-          name: r.user.name,
-          email: r.user.email,
-          avatarUrl: r.user.avatarUrl,
-        },
-      })),
+      reviews: reviews.map(publicReview),
       total,
       avgRating: Math.round(avgRating * 10) / 10,
+      mine: mine ? { ...publicReview(mine), status: mine.status } : null,
     };
   }
 
@@ -135,5 +176,46 @@ export class ReviewsService {
 
     await this.reviewRepository.remove(review);
     return { message: 'Đã xoá đánh giá.' };
+  }
+
+  // ── Admin ──────────────────────────────────────────────────────────────
+
+  /** Reviews for the admin queue, newest first; all of them when no status. */
+  async listForAdmin(status?: ReviewStatus) {
+    const rows = await this.reviewRepository.find({
+      where: status ? { status } : {},
+      relations: ['user', 'event'],
+      order: { createdAt: 'DESC' },
+      take: 200,
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      rating: r.rating,
+      comment: r.comment,
+      status: r.status,
+      moderationReason: r.moderationReason,
+      toxicity: r.toxicity,
+      createdAt: r.createdAt,
+      user: { id: r.user.id, name: publicName(r.user), email: r.user.email },
+      event: { id: r.event.id, title: r.event.title },
+    }));
+  }
+
+  async setStatus(reviewId: number, status: 'APPROVED' | 'REJECTED') {
+    const review = await this.reviewRepository.findOne({
+      where: { id: reviewId },
+    });
+    if (!review) throw new NotFoundException('Đánh giá không tồn tại.');
+    review.status = status;
+    await this.reviewRepository.save(review);
+    return { id: review.id, status: review.status };
+  }
+
+  async countPending() {
+    return {
+      pending: await this.reviewRepository.count({
+        where: { status: 'PENDING' },
+      }),
+    };
   }
 }
