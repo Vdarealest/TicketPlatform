@@ -15,10 +15,20 @@ import { ModerationService } from '../moderation/moderation.service';
 
 /**
  * The name shown next to a review. Reviews are public, so this never reveals
- * the email address: a user without a name gets "Khách hàng #id".
+ * the email address. Accounts made before a name was required may have none:
+ * they get the start and end of the email's local part, the rest masked
+ * ("tester.user@…" → "t******r"), the way shops show buyers' names.
  */
-export function publicName(user: Pick<User, 'id' | 'name'>): string {
-  return user.name?.trim() || `Khách hàng #${user.id}`;
+export function publicName(
+  user: Pick<User, 'id' | 'name'> & { email?: string | null },
+): string {
+  const name = user.name?.trim();
+  if (name) return name;
+  const local = (user.email ?? '').split('@')[0];
+  if (local.length >= 2) {
+    return `${local[0]}${'*'.repeat(Math.min(local.length - 2, 6) || 1)}${local[local.length - 1]}`;
+  }
+  return `Khách hàng #${user.id}`;
 }
 
 function publicReview(r: Review) {

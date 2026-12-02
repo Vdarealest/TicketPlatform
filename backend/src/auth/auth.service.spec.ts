@@ -60,7 +60,7 @@ describe('AuthService', () => {
   describe('register', () => {
     it('stores a bcrypt hash, never the plain password', async () => {
       const { service, users } = setup();
-      await service.register('a@example.com', 'secret123');
+      await service.register('a@example.com', 'secret123', 'An');
       expect(users[0].password).not.toBe('secret123');
       expect(await bcrypt.compare('secret123', users[0].password)).toBe(true);
     });
@@ -68,7 +68,7 @@ describe('AuthService', () => {
     it('rejects an email that is already registered', async () => {
       const { service, repo } = setup([{ id: 1, email: 'a@example.com' }]);
       await expect(
-        service.register('a@example.com', 'secret123'),
+        service.register('a@example.com', 'secret123', 'An'),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(repo.save).not.toHaveBeenCalled();
     });
@@ -130,6 +130,27 @@ describe('AuthService', () => {
       });
       expect(users[0].password).toBeUndefined();
       expect(res.access_token).toBe('jwt:1');
+    });
+
+    it('takes the name from Google for a new account', async () => {
+      const { service, users } = setup();
+      await service.googleLogin('g-3', 'n@example.com', '  Trần Gia  ');
+      expect(users[0].name).toBe('Trần Gia');
+    });
+
+    it('fills in a missing name but keeps one the user chose', async () => {
+      const nameless = { id: 1, email: 'a@example.com', googleId: 'g-1' };
+      const named = {
+        id: 2,
+        email: 'b@example.com',
+        googleId: 'g-2',
+        name: 'Tên tự đặt',
+      };
+      const { service } = setup([nameless, named]);
+      await service.googleLogin('g-1', 'a@example.com', 'Google Name');
+      await service.googleLogin('g-2', 'b@example.com', 'Google Name');
+      expect(nameless).toMatchObject({ name: 'Google Name' });
+      expect(named.name).toBe('Tên tự đặt');
     });
   });
 

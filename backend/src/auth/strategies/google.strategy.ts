@@ -26,7 +26,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     profile: Profile,
     done: VerifyCallback,
   ) {
-    const { id, emails } = profile;
+    const { id, emails, displayName } = profile;
     const email = emails?.[0]?.value;
     // Accounts are keyed by email (NOT NULL, UNIQUE). Without one, creating
     // the user would fail with a 500, so refuse the sign-in instead.
@@ -36,7 +36,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
         false,
       );
     }
-    const user = await this.authService.googleLogin(id, email);
+    const user = await this.authService.googleLogin(id, email, displayName);
     done(null, user);
   }
 }

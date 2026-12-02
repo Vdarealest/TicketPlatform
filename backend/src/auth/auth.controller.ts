@@ -42,7 +42,12 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('register')
   register(@Body() body: RegisterDto) {
-    return this.authService.register(body.email, body.password, body.phone);
+    return this.authService.register(
+      body.email,
+      body.password,
+      body.name,
+      body.phone,
+    );
   }
 
   @Throttle({ default: { limit: 5, ttl: 60_000 } })

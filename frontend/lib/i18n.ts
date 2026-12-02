@@ -156,6 +156,9 @@ const translations = {
     // Register
     register_title: 'Tạo tài khoản',
     register_subtitle: 'Đăng ký để bắt đầu đặt vé',
+    register_name: 'Họ và tên',
+    register_name_ph: 'Nguyễn Văn A',
+    register_name_required: 'Vui lòng nhập họ và tên.',
     register_email: 'Email',
     register_password: 'Mật khẩu',
     register_phone: 'Số điện thoại',
@@ -828,6 +831,9 @@ const translations = {
     // Register
     register_title: 'Create Account',
     register_subtitle: 'Sign up to start booking tickets',
+    register_name: 'Full name',
+    register_name_ph: 'Your name',
+    register_name_required: 'Please enter your name.',
     register_email: 'Email',
     register_password: 'Password',
     register_phone: 'Phone Number',

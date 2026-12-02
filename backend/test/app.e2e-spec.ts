@@ -84,7 +84,17 @@ describe('Vietix API (e2e)', () => {
 
   describe('auth', () => {
     it('registers, logs in and reads /auth/me', async () => {
-      await api().post('/auth/register').send({ email, password }).expect(201);
+      // A missing or blank name is covered by register.dto.spec.ts: this
+      // endpoint allows only 5 calls a minute.
+      await api()
+        .post('/auth/register')
+        .send({ email, password, name: '  Nguyễn Văn E2E ' })
+        .expect(201);
+      const [saved] = await db.query(
+        `SELECT name FROM "user" WHERE email = $1`,
+        [email],
+      );
+      expect(saved.name).toBe('Nguyễn Văn E2E');
       const login = await api()
         .post('/auth/login')
         .send({ email, password })
@@ -101,7 +111,10 @@ describe('Vietix API (e2e)', () => {
     });
 
     it('rejects a duplicate email', async () => {
-      await api().post('/auth/register').send({ email, password }).expect(400);
+      await api()
+        .post('/auth/register')
+        .send({ email, password, name: 'X' })
+        .expect(400);
     });
 
     it('rejects a wrong password with 401', async () => {
@@ -118,12 +131,12 @@ describe('Vietix API (e2e)', () => {
         .expect(400);
       await api()
         .post('/auth/register')
-        .send({ email: `x${email}`, password: '123' })
+        .send({ email: `x${email}`, password: '123', name: 'X' })
         .expect(400);
       // Mass-assignment guard: a client must not be able to set its own role.
       await api()
         .post('/auth/register')
-        .send({ email: `y${email}`, password, role: 'ADMIN' })
+        .send({ email: `y${email}`, password, name: 'X', role: 'ADMIN' })
         .expect(400);
     });
 

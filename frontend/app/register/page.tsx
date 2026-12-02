@@ -40,6 +40,7 @@ function LockIcon() {
 export default function RegisterPage() {
   const { t } = useTranslation();
   const router = useRouter();
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -50,13 +51,14 @@ export default function RegisterPage() {
   const [showConfirm, setShowConfirm] = useState(false);
 
   const register = async () => {
+    if (!name.trim()) { setError(t.register_name_required); return; }
     if (!email || !password || !confirm) { setError(t.pp_pw_enter_current); return; }
     if (password.length < 6) { setError(t.pp_pw_min); return; }
     if (password !== confirm) { setError(t.pp_pw_mismatch); return; }
     try {
       setLoading(true);
       setError('');
-      await api.post('/auth/register', { email, password, ...(phone ? { phone } : {}) });
+      await api.post('/auth/register', { name: name.trim(), email, password, ...(phone ? { phone } : {}) });
       const res = await api.post('/auth/login', { email, password });
       saveSession(res.data);
       window.dispatchEvent(new Event('auth-changed'));
@@ -101,6 +103,17 @@ export default function RegisterPage() {
             {error}
           </div>
         )}
+
+        <div className="lp-field">
+          <label className="lp-label" htmlFor="rp-name">{t.register_name}</label>
+          <div className="lp-input-wrap">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" className="lp-input-icon" aria-hidden="true">
+              <circle cx="8" cy="5.5" r="3" stroke="currentColor" strokeWidth="1.4"/>
+              <path d="M2.5 14.5c.8-2.8 3-4.3 5.5-4.3s4.7 1.5 5.5 4.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
+            </svg>
+            <input id="rp-name" type="text" placeholder={t.register_name_ph} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && register()} className="lp-input" autoComplete="name" maxLength={80} />
+          </div>
+        </div>
 
         <div className="lp-field">
           <label className="lp-label" htmlFor="rp-email">{t.register_email}</label>

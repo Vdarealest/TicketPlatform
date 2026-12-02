@@ -82,7 +82,12 @@ export class AuthService {
 
   // ─── Auth ─────────────────────────────────────────────────────────────────
 
-  async register(email: string, password: string, phone?: string) {
+  async register(
+    email: string,
+    password: string,
+    name: string,
+    phone?: string,
+  ) {
     const existingUser = await this.usersRepository.findOne({
       where: { email },
     });
@@ -93,6 +98,7 @@ export class AuthService {
     const user = this.usersRepository.create({
       email,
       password: hashedPassword,
+      name: name.trim(),
       ...(phone ? { phone } : {}),
     });
     await this.usersRepository.save(user);
@@ -111,21 +117,31 @@ export class AuthService {
     return this.issueSession(user);
   }
 
-  async googleLogin(googleId: string, email: string) {
+  /**
+   * @param googleName The Google profile's display name. It fills in the
+   *   name of an account that has none; a name the user chose is kept.
+   */
+  async googleLogin(googleId: string, email: string, googleName?: string) {
+    const name = googleName?.trim().slice(0, 80) || undefined;
     let user = await this.usersRepository.findOne({ where: { googleId } });
+    let changed = false;
 
     if (!user && email) {
       user = await this.usersRepository.findOne({ where: { email } });
       if (user) {
-        user.googleId = googleId;
-        await this.usersRepository.save(user);
+        user.googleId = googleId; // link Google to the existing account
+        changed = true;
       }
     }
 
     if (!user) {
-      user = this.usersRepository.create({ email, googleId });
-      await this.usersRepository.save(user);
+      user = this.usersRepository.create({ email, googleId, name });
+      changed = true;
+    } else if (!user.name?.trim() && name) {
+      user.name = name;
+      changed = true;
     }
+    if (changed) await this.usersRepository.save(user);
 
     return this.issueSession(user);
   }
