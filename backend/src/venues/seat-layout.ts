@@ -12,6 +12,12 @@ export interface LayoutSection {
   seatsPerRow?: number;
   startLabel?: string;
   rotation?: number;
+  /**
+   * Set on blocks imported from a real hall plan (seed:1zone): that many
+   * seats, each at its own row/col, with gaps. Such seats cannot be
+   * regenerated from rows × seatsPerRow.
+   */
+  seatCount?: number;
 }
 
 export interface SeatLayout {

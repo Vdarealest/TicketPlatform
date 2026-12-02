@@ -775,6 +775,11 @@ export class AdminService {
       (s): s is LayoutSection & { ticketId: number } =>
         s.ticketId !== undefined && ticketMap.has(s.ticketId),
     );
+    if (layout?.sections?.some((s) => s.seatCount != null)) {
+      throw new BadRequestException(
+        'Sơ đồ này được dựng từ danh sách ghế thật của sự kiện, không tạo lại ghế tự động được.',
+      );
+    }
     if (hasSections && !matchedSections.length) {
       throw new BadRequestException(
         'Chưa có khu nào trong sơ đồ được gán loại vé. Hãy chọn khu và gán "Loại vé" trước khi tạo ghế.',

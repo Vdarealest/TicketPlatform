@@ -47,6 +47,13 @@ export class Event {
   @Column({ type: 'jsonb', nullable: true })
   seatLayout: SeatLayout | null;
 
+  /**
+   * Images of the seat map and what each tier includes, as the organiser
+   * published them ("Sơ đồ & quyền lợi"). Shown on the event page.
+   */
+  @Column({ type: 'jsonb', nullable: true })
+  mapImages: string[] | null;
+
   // Admin-picked "featured" events shown in the homepage hero carousel.
   @Column({ type: 'boolean', default: false })
   featured: boolean;
