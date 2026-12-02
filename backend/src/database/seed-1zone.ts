@@ -15,7 +15,8 @@ import dataSource from '../data-source';
  * never overwrites events created or edited in the admin. Running it twice
  * adds nothing the second time. The one exception: an event this script
  * added earlier (its description cites 1zone) gets the seat map and the
- * "seat map & benefits" images if it has neither yet and nobody has booked.
+ * "seat map & benefits" images if it has neither yet and nobody has booked,
+ * and is put at its venue (created from the place name) if it has none.
  *
  * Posters and images stay on the organiser's CDN (linked, not copied).
  * Seat maps: for the events where 1zone publishes its seat list (row, number,
@@ -89,6 +90,96 @@ const FALLBACK_COLORS = [
   '#fc8452',
 ];
 const nameKey = (s: string) => s.trim().toLowerCase();
+
+/**
+ * Venues. The fixture only has a place name per event ("Trung tâm Nghệ thuật
+ * Âu Cơ, Hà Nội"), written differently from one listing to the next, so
+ * names are compared by a key without accents, case or punctuation, and a
+ * few known spellings of the same hall are folded together. A bare city
+ * ("Hà Nội", "TP.HCM") is not a venue.
+ */
+const VENUE_ALIASES: Record<string, string> = {
+  hoabinhtheater: 'nhahathoabinh',
+  capitaltheater: 'capitaltheatre',
+};
+const NOT_A_VENUE = new Set([
+  'hanoi',
+  'hn',
+  'tphcm',
+  'hcm',
+  'hcmc',
+  'tphochiminh',
+  'hochiminh',
+  'hochiminhcity',
+  'saigon',
+  'vietnam',
+]);
+
+export function venueKey(name: string) {
+  const key = name
+    .split(/,| - /)[0]
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  return VENUE_ALIASES[key] ?? key;
+}
+
+/**
+ * The hall's own name: the place up to the first comma, or, when the listing
+ * gives only a city as the place, the start of the street address.
+ */
+export function venueNameFor(e: Pick<SourceEvent, 'location' | 'address'>) {
+  for (const text of [e.location, e.address]) {
+    const name = (text ?? '').split(',')[0].trim();
+    const key = venueKey(name);
+    if (key.length >= 3 && !NOT_A_VENUE.has(key)) return name;
+  }
+  return null;
+}
+
+/**
+ * Puts an event this script added at its venue, creating the venue the
+ * first time a hall comes up. Events placed in the admin are left alone.
+ */
+async function placeAtVenue(
+  e: SourceEvent,
+  eventId: number,
+  venues: Map<string, number>,
+) {
+  const name = venueNameFor(e);
+  if (!name) return false;
+  const [row] = await rows<{
+    venueId: number | null;
+    description: string | null;
+  }>(`SELECT "venueId", description FROM event WHERE id = $1`, [eventId]);
+  if (!row || row.venueId !== null || !row.description?.includes(SOURCE_NOTE))
+    return false;
+  const key = venueKey(name);
+  let venueId = venues.get(key);
+  if (venueId === undefined) {
+    const seats = [...seatCounts(e.seatPlan).values()].reduce(
+      (a, b) => a + b,
+      0,
+    );
+    const [created] = await rows<{ id: number }>(
+      `INSERT INTO venue (name, address, capacity) VALUES ($1, $2, $3) RETURNING id`,
+      [
+        name.slice(0, 255),
+        (e.address || e.location).slice(0, 255),
+        seats || null,
+      ],
+    );
+    venueId = created.id;
+    venues.set(key, venueId);
+  }
+  await dataSource.query(`UPDATE event SET "venueId" = $1 WHERE id = $2`, [
+    venueId,
+    eventId,
+  ]);
+  return true;
+}
 
 async function rows<T>(sql: string, params: unknown[] = []): Promise<T[]> {
   return await dataSource.query(sql, params);
@@ -269,7 +360,17 @@ async function main() {
   let added = 0;
   let upgraded = 0;
   let skipped = 0;
+  let placed = 0;
   try {
+    const venues = new Map(
+      (
+        await rows<{ id: number; name: string }>(
+          `SELECT id, name FROM venue ORDER BY id`,
+        )
+      )
+        .reverse()
+        .map((v) => [venueKey(v.name), v.id]),
+    );
     const existing = new Map(
       (
         await rows<{ id: number; title: string }>(`SELECT id, title FROM event`)
@@ -282,6 +383,7 @@ async function main() {
       if (existingId !== undefined) {
         if (await upgrade(e, existingId)) upgraded++;
         else skipped++;
+        if (await placeAtVenue(e, existingId, venues)) placed++;
         continue;
       }
       const start = new Date(e.startTime);
@@ -346,12 +448,14 @@ async function main() {
       });
       existing.set(nameKey(title), newId);
       added++;
+      if (await placeAtVenue(e, newId, venues)) placed++;
     }
 
     console.log(
       `${production ? 'PRODUCTION' : 'Local'}: added ${added} events, ` +
         `gave ${upgraded} earlier ones their seat map/images, ` +
-        `skipped ${skipped} that already exist.`,
+        `skipped ${skipped} that already exist; ` +
+        `placed ${placed} at their venue (${venues.size} venues).`,
     );
   } finally {
     await dataSource.destroy();

@@ -20,7 +20,7 @@ const DOT = 10.5;
 const PAD_X = 2.3 * CELL;
 const PAD_Y = 0.15 * CELL;
 /** Seats are never drawn smaller than this on screen; past it the plan scrolls. */
-const MIN_DOT_PX = 13;
+const MIN_DOT_PX = 9;
 const ZOOMS = [1, 1.5, 2.2];
 
 export function isHallLayout(layout: SeatLayout | null): layout is SeatLayout {
@@ -53,7 +53,7 @@ function inkOn(hex: string) {
 }
 
 /** "VIPA" → "VIP A": the row part of a seat label, spaced as halls print it. */
-const rowOf = (label: string) => label.replace(/\d+$/, '').replace(/^VIP(?=\S)/i, 'VIP ');
+const rowOf = (label: string) => label.replace(/-?\d+$/, '').replace(/^VIP(?=\S)/i, 'VIP ');
 
 export default function HallSeatMap({ layout: rawLayout, tickets, selectedSeats, onSelectSeat, activeTicketId, busy, maxSeats = 10 }: HallSeatMapProps) {
   const { lang } = useTranslation();
@@ -122,14 +122,16 @@ export default function HallSeatMap({ layout: rawLayout, tickets, selectedSeats,
         if (run && prev && d.x - prev.x <= CELL * 1.5 && rowOf(d.seat.label) === rowOf(prev.seat.label)) run.push(d);
         else runs.push([d]);
       }
+      // Narrow aisles (a seat wide, where the tier changes) only get the
+      // row's name at the two ends; a wide aisle gets it beside each block.
+      const wide = (i: number) => i > 0 && i < runs.length && runs[i][0].x - runs[i - 1].at(-1)!.x >= CELL * 2.5;
       runs.forEach((run, i) => {
         const text = rowOf(run[0].seat.label);
         const first = run[0].x - CELL / 2 - 4;
         const last = run.at(-1)!.x + CELL / 2 + 4;
-        const after = (j: number) => runs[j] && rowOf(runs[j][0].seat.label) === text;
-        // Skip a name the neighbouring run already shows right beside it.
-        if (i === 0 || !after(i - 1)) rowNames.push({ x: first, y, text, anchor: 'end' });
-        if (i > 0 || runs.length === 1) rowNames.push({ x: last, y, text, anchor: 'start' });
+        const sameAsPrev = i > 0 && rowOf(runs[i - 1][0].seat.label) === text;
+        if (i === 0 || (wide(i) && !sameAsPrev)) rowNames.push({ x: first, y, text, anchor: 'end' });
+        if (runs.length === 1 || i === runs.length - 1 || (i > 0 && wide(i + 1))) rowNames.push({ x: last, y, text, anchor: 'start' });
       });
     }
     const stage = layout.stage;
