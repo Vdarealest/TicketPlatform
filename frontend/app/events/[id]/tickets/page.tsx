@@ -13,7 +13,7 @@ import { isOnSale, upcomingLabel, effectiveSaleStatus } from '@/lib/eventStatus'
 import TicketTypeCard from '@/components/tickets/TicketTypeCard';
 import SeatMap, { getZoneColor } from '@/components/tickets/SeatMap';
 import VenueSeatMap from '@/components/tickets/VenueSeatMap';
-import { ticketAvailability } from '@/lib/ticketAvailability';
+import { ticketAvailability, mappedTicketIds } from '@/lib/ticketAvailability';
 import NotFoundView from '@/components/common/NotFoundView';
 import { ticketColorMap } from '@/lib/seatColors';
 
@@ -21,14 +21,6 @@ interface SeatUpdatePayload { ticketId: number; seatId: number; status: Seat['st
 interface TicketUpdatePayload { ticketId: number; availableQuantity: number; }
 
 const MAX_SEATS = 10;
-
-/** Ticket types that own at least one section of the event's drawn map. */
-function mappedTicketIds(ev: EventDetail): Set<number> | null {
-  const sections = ev.seatLayout?.sections?.length ? ev.seatLayout.sections
-    : ev.venue?.layout?.sections?.length ? ev.venue.layout.sections
-    : null;
-  return sections ? new Set(sections.map((s) => s.ticketId).filter((id): id is number => id != null)) : null;
-}
 
 /** Open on the first tier a buyer can actually buy, not merely the first one. */
 function initialTicket(ev: EventDetail): Ticket | null {

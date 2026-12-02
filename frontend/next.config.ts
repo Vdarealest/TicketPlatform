@@ -35,6 +35,9 @@ const csp = [
   // our own API and socket origin, nowhere an injected script could send
   // stolen data to.
   `connect-src 'self' ${[...new Set([apiUrl, wsUrl, wsSocketUrl])].join(' ')}`,
+  // The venue map on the event page is a Google Maps embed (an iframe: it
+  // cannot read this page or its localStorage).
+  "frame-src https://maps.google.com https://www.google.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

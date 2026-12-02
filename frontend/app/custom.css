@@ -1561,52 +1561,6 @@
   flex-shrink: 0;
 }
 
-/* Key/value list of event facts in the left panel */
-.edp-factlist {
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 28px;
-}
-
-/* No description below → don't leave a trailing gap in the panel */
-.edp-factlist:last-child {
-  margin-bottom: 0;
-}
-
-.edp-factlist__row {
-  display: flex;
-  gap: 16px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--border-secondary);
-  font-size: 14px;
-}
-
-.edp-factlist__row:last-child {
-  border-bottom: none;
-}
-
-.edp-factlist__key {
-  flex: 0 0 132px;
-  color: var(--text-tertiary);
-  font-weight: 600;
-}
-
-.edp-factlist__val {
-  color: var(--text-primary);
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-@media (max-width: 520px) {
-  .edp-factlist__row {
-    flex-direction: column;
-    gap: 3px;
-  }
-  .edp-factlist__key {
-    flex: none;
-  }
-}
- 
 .edp-desc__text {
   font-size: 14px;
   line-height: 1.7;
@@ -1667,6 +1621,246 @@
   text-align: center;
   margin-top: 12px;
   line-height: 1.5;
+}
+
+/* ── detail page: left column (about + map) ── */
+.edp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+/* At-a-glance facts: icon, small label, value */
+.edp-glance {
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0 0 20px;
+  display: grid;
+  gap: 14px;
+  border-bottom: 1px solid var(--border-secondary);
+}
+.edp-glance li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.edp-glance__icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: #e02020;
+  background: rgba(224, 32, 32, 0.08);
+}
+.edp-glance__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-primary);
+  min-width: 0;
+}
+.edp-glance__key {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.edp-desc__text {
+  white-space: pre-line;
+}
+.edp-desc__text--clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.edp-desc__text--empty {
+  margin: 0;
+  font-style: italic;
+  color: var(--text-tertiary);
+}
+.edp-about__more {
+  margin-top: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e02020;
+  cursor: pointer;
+}
+.edp-about__more:hover {
+  text-decoration: underline;
+}
+
+/* Venue map */
+.edp-map__address {
+  margin: -6px 0 14px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.edp-map__frame {
+  position: relative;
+  aspect-ratio: 2 / 1;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--border-secondary);
+}
+.edp-map__frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.edp-map__link {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e02020;
+  text-decoration: none;
+}
+.edp-map__link:hover {
+  text-decoration: underline;
+}
+
+/* ── detail page: ticket tiers ── */
+.edp-ticket-types {
+  gap: 0;
+  padding: 0;
+}
+.edp-ticket-types__row {
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-secondary);
+}
+.edp-ticket-types__row:last-child {
+  border-bottom: none;
+}
+.edp-ticket-types__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+}
+.edp-ticket-types__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.edp-ticket-types__name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.edp-ticket-types__left {
+  font-size: 12px;
+  color: #10b981;
+  font-weight: 600;
+}
+.edp-ticket-types__price {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.edp-ticket-types__row--out .edp-ticket-types__left,
+.edp-ticket-types__row--off .edp-ticket-types__left {
+  color: var(--text-tertiary);
+}
+.edp-ticket-types__row--out .edp-ticket-types__name,
+.edp-ticket-types__row--out .edp-ticket-types__price,
+.edp-ticket-types__row--off .edp-ticket-types__name,
+.edp-ticket-types__row--off .edp-ticket-types__price {
+  opacity: 0.5;
+}
+.edp-ticket-types__row--out .edp-ticket-types__price {
+  text-decoration: line-through;
+}
+
+.edp-ticket-box__cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  margin-top: 16px;
+  border-radius: 12px;
+  background: #e02020;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.15s, transform 0.15s;
+}
+.edp-ticket-box__cta:hover {
+  background: #c01c1c;
+  transform: translateY(-1px);
+}
+
+/* Phone buy bar: slides up once the hero's button is scrolled away */
+.edp-mbar {
+  display: none;
+}
+@media (max-width: 860px) {
+  .edp-mbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--surface-primary);
+    border-top: 1px solid var(--border-secondary);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.08);
+    transform: translateY(110%);
+    transition: transform 0.25s ease;
+  }
+  .edp-mbar--show {
+    transform: none;
+  }
+  .edp-mbar__price {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+    color: var(--text-primary);
+  }
+  .edp-mbar__from {
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+  .edp-mbar__price strong {
+    font-size: 17px;
+  }
+  .edp-mbar__cta {
+    flex: none;
+    padding: 12px 28px;
+    border-radius: 12px;
+    background: #e02020;
+    color: #fff;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  /* Room under the reviews so the bar never covers the last of them */
+  .edp-root:has(.edp-mbar) .edp-reviews {
+    padding-bottom: 96px;
+  }
 }
 
 /* ── reviews section ── */
@@ -4888,6 +5082,7 @@ button.tsp-error__link {
   color: var(--text-secondary);
 }
 [data-theme="dark"] .edp-ticket-box {
+  border-radius: 18px;
   background: var(--surface-primary);
   border-color: var(--border-primary);
   box-shadow: var(--shadow-card);

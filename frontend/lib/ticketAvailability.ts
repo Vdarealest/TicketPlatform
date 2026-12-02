@@ -1,4 +1,19 @@
-import type { Ticket } from './types';
+import type { EventDetail, LayoutSection, Ticket } from './types';
+
+/** The event's drawn seat map sections: its own, else its venue's; null if none. */
+export function layoutSections(ev: EventDetail): LayoutSection[] | null {
+  if (ev.seatLayout?.sections?.length) return ev.seatLayout.sections;
+  if (ev.venue?.layout?.sections?.length) return ev.venue.layout.sections;
+  return null;
+}
+
+/** Ticket types that own at least one section of the event's drawn map. */
+export function mappedTicketIds(ev: EventDetail): Set<number> | null {
+  const sections = layoutSections(ev);
+  return sections
+    ? new Set(sections.map((s) => s.ticketId).filter((id): id is number => id != null))
+    : null;
+}
 
 export interface TicketAvailability {
   /** How many can still be bought right now. */

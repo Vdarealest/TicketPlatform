@@ -5,7 +5,10 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 
 import api, { apiErrorMessage } from '@/lib/api';
-import { useTranslation, translateCategory } from '@/lib/i18n';
+import { useTranslation, translateCategory, fmt } from '@/lib/i18n';
+import { formatCurrencyVND } from '@/lib/format';
+import { ticketColorMap } from '@/lib/seatColors';
+import { ticketAvailability, mappedTicketIds, layoutSections } from '@/lib/ticketAvailability';
 import { cdnImage, cdnSrcSet, BLUR_BACKDROP_WIDTH } from '@/lib/image';
 import { upcomingLabel, effectiveSaleStatus } from '@/lib/eventStatus';
 import { EventDetail } from '@/lib/types';
@@ -403,6 +406,179 @@ function SaleAction({ event }: { event: EventDetail }) {
   );
 }
 
+// ─── dates ────────────────────────────────────────────────────────────────────
+
+/**
+ * "19:00 – 22:00 · Thứ Bảy, 12/12/2026" — one line for start and end. An
+ * event that runs past midnight names both days instead.
+ * Always Vietnam time: the event happens there, and the server (UTC on
+ * Vercel) renders this page first — formatting in the machine's own zone
+ * made server and browser disagree and broke hydration.
+ */
+function eventWhen(start: string | undefined, end: string | undefined, lang: string) {
+  if (!start) return null;
+  const locale = lang === 'en' ? 'en-US' : 'vi-VN';
+  const day = (d: Date) =>
+    d.toLocaleDateString(locale, lang === 'en'
+      ? { timeZone: VN_TZ, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }
+      : { timeZone: VN_TZ, weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const clock = (d: Date) =>
+    d.toLocaleTimeString(locale, { timeZone: VN_TZ, hour: '2-digit', minute: '2-digit' });
+
+  const s = new Date(start);
+  const e = end ? new Date(end) : null;
+  if (!e) return { time: clock(s), date: day(s), line: `${clock(s)} · ${day(s)}` };
+  if (day(s) === day(e)) {
+    const time = `${clock(s)} – ${clock(e)}`;
+    return { time, date: day(s), line: `${time} · ${day(s)}` };
+  }
+  const line = `${clock(s)} ${day(s)} – ${clock(e)} ${day(e)}`;
+  return { time: null, date: null, line };
+}
+
+// ─── content blocks ───────────────────────────────────────────────────────────
+
+const ABOUT_CLAMP = 420;
+
+/** The description, folded after a few lines when it is long. */
+function AboutText({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const long = text.length > ABOUT_CLAMP;
+  return (
+    <div className="edp-about">
+      <p className={`edp-desc__text${long && !open ? ' edp-desc__text--clamped' : ''}`}>{text}</p>
+      {long && (
+        <button type="button" className="edp-about__more" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {open ? t.edp_read_less : t.edp_read_more}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Google Maps embed for the venue. The plain embed URL needs no API key. */
+function VenueMap({ query }: { query: string }) {
+  const { t } = useTranslation();
+  const q = encodeURIComponent(query);
+  return (
+    <section className="edp-info edp-map">
+      <h2 className="edp-section-title">{t.edp_venue_map}</h2>
+      <p className="edp-map__address">{query}</p>
+      <div className="edp-map__frame">
+        <iframe
+          title={t.edp_venue_map}
+          src={`https://maps.google.com/maps?q=${q}&z=15&output=embed`}
+          loading="lazy"
+          referrerPolicy="no-referrer-when-downgrade"
+        />
+      </div>
+      <a
+        className="edp-map__link"
+        href={`https://www.google.com/maps/search/?api=1&query=${q}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {t.edp_open_map} ↗
+      </a>
+    </section>
+  );
+}
+
+/**
+ * Price list per tier, cheapest first. Each tier carries the colour it has
+ * on the seat map and how many are left, so the list reads as a legend for
+ * the next step.
+ */
+function TicketTiers({ event, onSale }: { event: EventDetail; onSale: boolean }) {
+  const { t } = useTranslation();
+  const tickets = event.tickets ?? [];
+  const sections = layoutSections(event);
+  // Colours are assigned in the API's order, as on the seat selection page;
+  // without a drawn map each tier still gets its own palette colour.
+  const colors = ticketColorMap(sections ?? [], tickets);
+  const mapped = mappedTicketIds(event);
+  const sorted = [...tickets].sort((a, b) => a.price - b.price);
+
+  return (
+    <div className="edp-ticket-box">
+      <div className="edp-ticket-box__inner">
+        <p className="edp-ticket-box__label">{t.edp_ticket_info}</p>
+
+        {sorted.length > 0 ? (
+          <ul className="edp-ticket-types">
+            {sorted.map((ticket) => {
+              const a = ticketAvailability(ticket, mapped);
+              const state = !a.released ? 'off' : a.available === 0 ? 'out' : 'ok';
+              return (
+                <li key={ticket.id} className={`edp-ticket-types__row edp-ticket-types__row--${state}`}>
+                  <span
+                    className="edp-ticket-types__dot"
+                    style={{ background: colors.get(ticket.id) }}
+                    aria-hidden="true"
+                  />
+                  <span className="edp-ticket-types__main">
+                    <span className="edp-ticket-types__name">{ticket.type}</span>
+                    <span className="edp-ticket-types__left">
+                      {state === 'off'
+                        ? t.edp_tier_not_released
+                        : state === 'out'
+                          ? t.edp_tier_sold_out
+                          : fmt(t.edp_tier_left, { n: a.available.toLocaleString('vi-VN') })}
+                    </span>
+                  </span>
+                  <span className="edp-ticket-types__price">{formatCurrencyVND(ticket.price)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="edp-ticket-box__note">{t.edp_coming_soon}</p>
+        )}
+
+        {onSale && sorted.length > 0 && (
+          <Link href={`/events/${event.id}/tickets`} className="edp-ticket-box__cta">
+            {t.edp_select_ticket}
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Phone-only bar with the price and the buy button, shown once the hero's
+ * own button has scrolled out of view.
+ */
+function MobileBuyBar({ event, price, ctaRef }: {
+  event: EventDetail;
+  price: string;
+  ctaRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { t } = useTranslation();
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    const el = ctaRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => setShow(!entry.isIntersecting && entry.boundingClientRect.top < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ctaRef]);
+
+  return (
+    <div className={`edp-mbar${show ? ' edp-mbar--show' : ''}`} aria-hidden={!show}>
+      <div className="edp-mbar__price">
+        <span className="edp-mbar__from">{t.edp_price_from}</span>
+        <strong>{price}</strong>
+      </div>
+      <Link href={`/events/${event.id}/tickets`} className="edp-mbar__cta" tabIndex={show ? 0 : -1}>
+        {t.edp_select_ticket}
+      </Link>
+    </div>
+  );
+}
+
 // ─── page ─────────────────────────────────────────────────────────────────────
 
 // `initialEvent` is fetched on the server (see page.tsx) so the first HTML
@@ -414,6 +590,8 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
   const params = useParams();
   const [event, setEvent] = useState<EventDetail | null>(initialEvent);
   const [loadState, setLoadState] = useState<'ok' | 'missing' | 'failed'>('ok');
+  // The hero's buy button; the phone bar appears once it scrolls away.
+  const heroCtaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api.get(`/events/${params.id}`)
@@ -446,50 +624,18 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
   }
 
   const tickets: EventDetail['tickets'] = event.tickets || [];
-
-  const locale = lang === 'en' ? 'en-US' : 'vi-VN';
-  // Always Vietnam time: the event happens there, and the server (UTC on
-  // Vercel) renders this page first — formatting in the machine's own zone
-  // made server and browser disagree and broke hydration.
-  const formattedDate = event.startTime
-    ? new Date(event.startTime).toLocaleDateString(locale, {
-        timeZone: VN_TZ,
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      })
-    : null;
-
-  const startClock = event.startTime
-    ? new Date(event.startTime).toLocaleTimeString(locale, { timeZone: VN_TZ, hour: '2-digit', minute: '2-digit' })
-    : null;
-
-  // Full date + time, for the detail panel (end time isn't shown anywhere else)
-  const fmtFull = (value?: string | null) =>
-    value
-      ? new Date(value).toLocaleString(locale, {
-          timeZone: VN_TZ,
-          weekday: 'long',
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      : null;
+  const when = eventWhen(event.startTime, event.endTime, lang);
+  const onSale = effectiveSaleStatus(event) === 'ON_SALE';
+  const venueName = event.venue?.name?.trim();
+  // What the map searches for: the street address when the venue has one,
+  // else its name plus the city (just "Hà Nội" would show the whole city).
+  const place = event.venue?.address?.trim()
+    || [venueName, event.location?.trim()].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
 
   const minPrice = tickets.length
     ? Math.min(...tickets.map((t) => t.price))
     : null;
-
-  const formattedMinPrice =
-    minPrice !== null
-      ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(minPrice)
-      : null;
-
-  const formatPrice = (price: number) =>
-    new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(price);
+  const formattedMinPrice = minPrice !== null ? formatCurrencyVND(minPrice) : null;
 
   return (
     <main className="edp-root">
@@ -517,7 +663,7 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
             <h1 className="edp-stage__title">{event.title}</h1>
 
             <div className="edp-stage__facts">
-              {formattedDate && (
+              {when && (
                 <div className="edp-stage__fact">
                   <svg width="18" height="18" viewBox="0 0 16 16" fill="none">
                     <rect x="1" y="2" width="14" height="13" rx="2" stroke="currentColor" strokeWidth="1.4"/>
@@ -526,9 +672,7 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
                   </svg>
                   <div>
                     <span className="edp-stage__fact-key">{lang === 'en' ? 'Date' : 'Thời gian'}</span>
-                    <span className="edp-stage__fact-val">
-                      {formattedDate}{startClock ? ` · ${startClock}` : ''}
-                    </span>
+                    <span className="edp-stage__fact-val">{when.line}</span>
                   </div>
                 </div>
               )}
@@ -555,7 +699,9 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
               </div>
             )}
 
-            <SaleAction event={event} />
+            <div ref={heroCtaRef}>
+              <SaleAction event={event} />
+            </div>
           </div>
         </div>
       </section>
@@ -563,71 +709,68 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
       {/* Content */}
       <div className="edp-content">
 
-        {/* Left: Info */}
-        <div className="edp-info">
-          <h2 className="edp-section-title">
-            {lang === 'en' ? 'Event details' : 'Thông tin sự kiện'}
-          </h2>
-          <div className="edp-factlist">
-            {fmtFull(event.startTime) && (
-              <div className="edp-factlist__row">
-                <span className="edp-factlist__key">{lang === 'en' ? 'Starts' : 'Bắt đầu'}</span>
-                <span className="edp-factlist__val">{fmtFull(event.startTime)}</span>
-              </div>
-            )}
-            {fmtFull(event.endTime) && (
-              <div className="edp-factlist__row">
-                <span className="edp-factlist__key">{lang === 'en' ? 'Ends' : 'Kết thúc'}</span>
-                <span className="edp-factlist__val">{fmtFull(event.endTime)}</span>
-              </div>
-            )}
-            {event.location && (
-              <div className="edp-factlist__row">
-                <span className="edp-factlist__key">{lang === 'en' ? 'Venue' : 'Địa điểm'}</span>
-                <span className="edp-factlist__val">{event.location}</span>
-              </div>
-            )}
-            {event.category && (
-              <div className="edp-factlist__row">
-                <span className="edp-factlist__key">{lang === 'en' ? 'Category' : 'Thể loại'}</span>
-                <span className="edp-factlist__val">{translateCategory(event.category, lang)}</span>
-              </div>
-            )}
-          </div>
+        {/* Left: what, when, where */}
+        <div className="edp-main">
+          <section className="edp-info">
+            <h2 className="edp-section-title">{t.edp_about}</h2>
 
-          {event.description && (
-            <div className="edp-desc">
-              <h2 className="edp-section-title">{t.edp_about}</h2>
-              <p className="edp-desc__text">{event.description}</p>
-            </div>
-          )}
+            {/* The essentials as an at-a-glance row; the hero card repeats
+                only date and venue, this adds the end time and category. */}
+            <ul className="edp-glance">
+              {when && (
+                <li>
+                  <span className="edp-glance__icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.4"/><path d="M8 4.5V8l2.5 1.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>
+                  </span>
+                  <span className="edp-glance__text">
+                    <span className="edp-glance__key">{t.edp_when}</span>
+                    {when.line}
+                  </span>
+                </li>
+              )}
+              {(venueName || event.location) && (
+                <li>
+                  <span className="edp-glance__icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1C5.24 1 3 3.24 3 6c0 3.75 5 9 5 9s5-5.25 5-9c0-2.76-2.24-5-5-5z" stroke="currentColor" strokeWidth="1.4"/><circle cx="8" cy="6" r="1.5" fill="currentColor"/></svg>
+                  </span>
+                  <span className="edp-glance__text">
+                    <span className="edp-glance__key">{t.edp_where}</span>
+                    {[venueName, event.location].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ')}
+                  </span>
+                </li>
+              )}
+              {event.category && (
+                <li>
+                  <span className="edp-glance__icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2h5.5L14 8.5 8.5 14 2 7.5V2z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><circle cx="5" cy="5" r="1" fill="currentColor"/></svg>
+                  </span>
+                  <span className="edp-glance__text">
+                    <span className="edp-glance__key">{t.edp_category}</span>
+                    {translateCategory(event.category, lang)}
+                  </span>
+                </li>
+              )}
+            </ul>
+
+            {event.description?.trim()
+              ? <AboutText text={event.description.trim()} />
+              : <p className="edp-desc__text edp-desc__text--empty">{t.edp_no_description}</p>}
+          </section>
+
+          {place && <VenueMap query={place} />}
         </div>
 
-        {/* Right: ticket tiers. The buy button and the "from" price live in the
-            hero card — this panel only breaks the price down per tier. */}
-        <div className="edp-ticket-box">
-          <div className="edp-ticket-box__inner">
-            <p className="edp-ticket-box__label">{t.edp_ticket_info}</p>
-
-            {tickets.length > 0 ? (
-              <ul className="edp-ticket-types">
-                {tickets.map((ticket) => (
-                  <li key={ticket.id} className="edp-ticket-types__row">
-                    <span className="edp-ticket-types__name">{ticket.type}</span>
-                    <span className="edp-ticket-types__price">{formatPrice(ticket.price)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="edp-ticket-box__note">{t.edp_coming_soon}</p>
-            )}
-          </div>
-        </div>
+        {/* Right: price per tier, with the seat map's colours */}
+        <TicketTiers event={event} onSale={onSale} />
 
       </div>
 
       {/* Reviews */}
       <ReviewSection eventId={event.id} eventEndTime={event.endTime} />
+
+      {onSale && formattedMinPrice && (
+        <MobileBuyBar event={event} price={formattedMinPrice} ctaRef={heroCtaRef} />
+      )}
     </main>
   );
 }
