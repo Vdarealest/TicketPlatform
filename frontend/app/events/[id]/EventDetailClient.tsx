@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 
@@ -11,9 +11,11 @@ import { ticketColorMap } from '@/lib/seatColors';
 import { ticketAvailability, mappedTicketIds, layoutSections } from '@/lib/ticketAvailability';
 import { cdnImage, cdnSrcSet, BLUR_BACKDROP_WIDTH } from '@/lib/image';
 import { upcomingLabel, effectiveSaleStatus } from '@/lib/eventStatus';
-import { EventDetail } from '@/lib/types';
+import type { EventDetail, EventSummary, SeatLayout } from '@/lib/types';
 import { backendUrl } from '@/lib/config';
 import NotFoundView from '@/components/common/NotFoundView';
+import EventCard from '@/components/events/EventCard';
+import VenueSeatMap from '@/components/tickets/VenueSeatMap';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -513,63 +515,175 @@ function VenueMap({ query }: { query: string }) {
 }
 
 /**
- * Price list per tier, cheapest first. Each tier carries the colour it has
- * on the seat map and how many are left, so the list reads as a legend for
- * the next step.
+ * The tiers as a row of cards under the hero, cheapest first: colour bar,
+ * name, price, seats left, and what the tier includes (folded to two lines,
+ * "Xem tất cả" opens it). The colour matches the seat map.
  */
-function TicketTiers({ event, onSale }: { event: EventDetail; onSale: boolean }) {
+function TierCards({ event }: { event: EventDetail }) {
   const { t } = useTranslation();
   const tickets = event.tickets ?? [];
-  const sections = layoutSections(event);
-  // Colours are assigned in the API's order, as on the seat selection page;
-  // without a drawn map each tier still gets its own palette colour.
-  const colors = ticketColorMap(sections ?? [], tickets);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<Set<number>>(() => new Set());
+  if (tickets.length === 0) return null;
+
+  // Colours are assigned in the API's order, as on the seat selection page.
+  const colors = ticketColorMap(layoutSections(event) ?? [], tickets);
   const mapped = mappedTicketIds(event);
   const sorted = [...tickets].sort((a, b) => a.price - b.price);
+  const scroll = (dir: number) =>
+    rowRef.current?.scrollBy({ left: dir * rowRef.current.clientWidth * 0.8, behavior: 'smooth' });
+  const toggle = (id: number) =>
+    setOpen((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
 
   return (
-    <div className="edp-ticket-box">
-      <div className="edp-ticket-box__inner">
-        <p className="edp-ticket-box__label">{t.edp_ticket_info}</p>
-
-        {sorted.length > 0 ? (
-          <ul className="edp-ticket-types">
-            {sorted.map((ticket) => {
-              const a = ticketAvailability(ticket, mapped);
-              const state = !a.released ? 'off' : a.available === 0 ? 'out' : 'ok';
-              return (
-                <li key={ticket.id} className={`edp-ticket-types__row edp-ticket-types__row--${state}`}>
-                  <span
-                    className="edp-ticket-types__dot"
-                    style={{ background: colors.get(ticket.id) }}
-                    aria-hidden="true"
-                  />
-                  <span className="edp-ticket-types__main">
-                    <span className="edp-ticket-types__name">{displayTierName(ticket.type)}</span>
-                    <span className="edp-ticket-types__left">
-                      {state === 'off'
-                        ? t.edp_tier_not_released
-                        : state === 'out'
-                          ? t.edp_tier_sold_out
-                          : fmt(t.edp_tier_left, { n: a.available.toLocaleString('vi-VN') })}
-                    </span>
-                  </span>
-                  <span className="edp-ticket-types__price">{formatCurrencyVND(ticket.price)}</span>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="edp-ticket-box__note">{t.edp_coming_soon}</p>
+    <section className="edp-tiers" aria-label={t.edp_ticket_info}>
+      <div className="edp-tiers__head">
+        <h2 className="edp-section-title">{t.edp_ticket_info}</h2>
+        {sorted.length > 3 && (
+          <div className="edp-tiers__nav">
+            <button type="button" onClick={() => scroll(-1)} aria-label={t.edp_prev}>‹</button>
+            <button type="button" onClick={() => scroll(1)} aria-label={t.edp_next}>›</button>
+          </div>
         )}
+      </div>
+      <div className="edp-tiers__row" ref={rowRef}>
+        {sorted.map((ticket) => {
+          const a = ticketAvailability(ticket, mapped);
+          const state = !a.released ? 'off' : a.available === 0 ? 'out' : 'ok';
+          const desc = ticket.description?.trim();
+          const isOpen = open.has(ticket.id);
+          return (
+            <article
+              key={ticket.id}
+              className={`edp-tier edp-tier--${state}`}
+              style={{ '--tier': colors.get(ticket.id) } as React.CSSProperties}
+            >
+              <div className="edp-tier__top">
+                <span className="edp-tier__name">{displayTierName(ticket.type)}</span>
+                <span className="edp-tier__price">{formatCurrencyVND(ticket.price)}</span>
+              </div>
+              <span className="edp-tier__left">
+                {state === 'off'
+                  ? t.edp_tier_not_released
+                  : state === 'out'
+                    ? t.edp_tier_sold_out
+                    : fmt(t.edp_tier_left, { n: a.available.toLocaleString('vi-VN') })}
+              </span>
+              {desc && (
+                <>
+                  <p className={`edp-tier__desc${isOpen ? '' : ' edp-tier__desc--clamped'}`}>{desc}</p>
+                  {desc.length > 90 && (
+                    <button type="button" className="edp-tier__more" onClick={() => toggle(ticket.id)} aria-expanded={isOpen}>
+                      {isOpen ? t.edp_read_less : t.edp_see_all}
+                    </button>
+                  )}
+                </>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
-        {onSale && sorted.length > 0 && (
-          <Link href={`/events/${event.id}/tickets`} className="edp-ticket-box__cta">
-            {t.edp_select_ticket}
+/**
+ * The seat map, dimmed and not clickable, behind a "start buying" panel: a
+ * preview of the venue that sends the buyer to the real picker. Only for
+ * events with a drawn map.
+ */
+const noSubscribe = () => () => {};
+
+function SeatPreview({ event, onSale }: { event: EventDetail; onSale: boolean }) {
+  const { t } = useTranslation();
+  const sections = layoutSections(event);
+  const layout = event.seatLayout?.sections?.length ? event.seatLayout : event.venue?.layout;
+  // The map is decoration here; drawing it only in the browser keeps its
+  // price tooltips (Intl formatting differs between Node and browsers) from
+  // failing hydration.
+  const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
+  if (!sections || !layout) return null;
+  return (
+    <section className="edp-seatpv">
+      <div className="edp-seatpv__map" aria-hidden="true" inert>
+        {inBrowser && <VenueSeatMap
+          layout={layout as SeatLayout}
+          tickets={event.tickets ?? []}
+          selectedSeats={[]}
+          onSelectSeat={() => {}}
+          busy
+        />}
+      </div>
+      <div className="edp-seatpv__panel">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M3 9a2 2 0 0 0 0 4v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3a2 2 0 0 0 0-4V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v3z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/>
+          <path d="M14 4v14" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2 2.5"/>
+        </svg>
+        <h2>{onSale ? t.edp_seatpv_title : t.edp_seatpv_title_off}</h2>
+        <p>{onSale ? t.edp_seatpv_desc : t.edp_seatpv_desc_off}</p>
+        {onSale && (
+          <Link href={`/events/${event.id}/tickets`} className="edp-seatpv__cta">
+            {t.edp_seatpv_cta}
           </Link>
         )}
       </div>
-    </div>
+    </section>
+  );
+}
+
+const SIMILAR_COUNT = 6;
+
+/**
+ * Other events to look at: same category first, events still to come before
+ * ended ones, soonest first.
+ */
+function SimilarEvents({ event }: { event: EventDetail }) {
+  const { t } = useTranslation();
+  const [items, setItems] = useState<EventSummary[] | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.get<EventSummary[]>('/events')
+      .then((res) => {
+        if (!alive) return;
+        const rank = (e: EventSummary) =>
+          (e.category === event.category ? 0 : 2) + (effectiveSaleStatus(e) === 'ENDED' ? 1 : 0);
+        const picked = res.data
+          .filter((e) => e.id !== event.id)
+          .sort((a, b) => rank(a) - rank(b)
+            || new Date(a.startTime ?? 0).getTime() - new Date(b.startTime ?? 0).getTime())
+          .slice(0, SIMILAR_COUNT);
+        setItems(picked);
+      })
+      .catch(() => alive && setItems([]));
+    return () => { alive = false; };
+  }, [event.id, event.category]);
+
+  if (!items || items.length === 0) return null;
+  return (
+    <section className="edp-similar">
+      <h2 className="edp-section-title">{t.edp_similar}</h2>
+      <div className="home-grid edp-similar__grid">
+        {items.map((e) => <EventCard key={e.id} event={e} />)}
+      </div>
+    </section>
+  );
+}
+
+function Breadcrumb({ title }: { title: string }) {
+  const { t } = useTranslation();
+  return (
+    <nav className="edp-crumbs" aria-label="Breadcrumb">
+      <Link href="/">{t.edp_crumb_home}</Link>
+      <span aria-hidden="true">›</span>
+      <Link href="/events">{t.edp_crumb_events}</Link>
+      <span aria-hidden="true">›</span>
+      <span aria-current="page">{title}</span>
+    </nav>
   );
 }
 
@@ -665,7 +779,9 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
   const formattedMinPrice = minPrice !== null ? formatCurrencyVND(minPrice) : null;
 
   return (
-    <main className="edp-root">
+    // The event page is always dark, like a venue before the show: the
+    // attribute switches the theme variables for this subtree only.
+    <main className="edp-root" data-theme="dark">
 
       {/* Hero stage — poster shown whole over a blurred copy of itself */}
       <section className="edp-stage">
@@ -673,6 +789,9 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
           <img src={cdnImage(event.bannerUrl, BLUR_BACKDROP_WIDTH)} alt="" />
         </div>
 
+        <div className="edp-stage__crumbs">
+          <Breadcrumb title={event.title} />
+        </div>
         <div className="edp-stage__inner">
           <figure className="edp-stage__poster">
             <img
@@ -731,6 +850,12 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
         </div>
       </section>
 
+      {/* Tiers with what they include, then the venue at a glance */}
+      <div className="edp-band">
+        <TierCards event={event} />
+        <SeatPreview event={event} onSale={onSale} />
+      </div>
+
       {/* Content */}
       <div className="edp-content">
 
@@ -782,16 +907,19 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
               : <p className="edp-desc__text edp-desc__text--empty">{t.edp_no_description}</p>}
           </section>
 
-          {place && <VenueMap query={place} />}
         </div>
 
-        {/* Right: price per tier, with the seat map's colours */}
-        <TicketTiers event={event} onSale={onSale} />
+        {/* Right: where it is */}
+        <aside className="edp-side">
+          {place && <VenueMap query={place} />}
+        </aside>
 
       </div>
 
       {/* Reviews */}
       <ReviewSection eventId={event.id} eventEndTime={event.endTime} />
+
+      <SimilarEvents event={event} />
 
       {onSale && formattedMinPrice && (
         <MobileBuyBar event={event} price={formattedMinPrice} ctaRef={heroCtaRef} />

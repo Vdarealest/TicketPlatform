@@ -28,8 +28,9 @@ const csp = [
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   // Event banners are admin-uploaded from the backend, plus Google avatar
-  // images and the VietQR image service.
-  `img-src 'self' data: ${apiUrl} https://lh3.googleusercontent.com https://img.vietqr.io https://res.cloudinary.com`,
+  // images, the VietQR image service, and posters of events imported from
+  // 1zone (linked from the organisers' CDN, see backend seed:1zone).
+  `img-src 'self' data: ${apiUrl} https://lh3.googleusercontent.com https://img.vietqr.io https://res.cloudinary.com https://media.faniesta.com`,
   "font-src 'self' data:",
   // The real exfiltration choke point: fetch/XHR/WebSocket can only reach
   // our own API and socket origin, nowhere an injected script could send

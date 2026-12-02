@@ -18,6 +18,10 @@ export interface Ticket {
   // this type is used before the field is fetched) default sensibly.
   seating?: 'SEATED' | 'GENERAL';
   seats?: Seat[];
+  /** What the tier includes ("Vé bao gồm: …"). */
+  description?: string | null;
+  /** The tier's own colour, used when the seat map gives it none. */
+  color?: string | null;
 }
 
 export interface Venue {

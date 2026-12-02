@@ -19,7 +19,8 @@ export function ticketColorMap(sections: LayoutSection[], tickets: Ticket[]): Ma
   const used = new Set<string>();
   const take = (c: string) => { used.add(c.toLowerCase()); return c; };
   for (const t of tickets) {
-    const own = sections.find((s) => s.ticketId === t.id)?.color;
+    // The colour of its zone on the map, else the tier's own colour.
+    const own = sections.find((s) => s.ticketId === t.id)?.color ?? t.color ?? undefined;
     if (own && !used.has(own.toLowerCase())) {
       colors.set(t.id, take(own));
       continue;

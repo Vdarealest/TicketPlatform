@@ -7,7 +7,10 @@ import { formatCurrencyVND } from '../../../lib/format';
 import { resolveImageUrl } from '../../../lib/image';
 import { useTranslation, translateCategory } from '../../../lib/i18n';
 
-interface Ticket { id: number; type: string; price: number; quantity: number; seating?: 'SEATED' | 'GENERAL'; }
+interface Ticket {
+  id: number; type: string; price: number; quantity: number; seating?: 'SEATED' | 'GENERAL';
+  description?: string | null; color?: string | null;
+}
 interface EventItem {
   id: number; title: string; location: string; category: string; bannerUrl: string;
   bannerFocusX: number; bannerFocusY: number;
@@ -17,12 +20,35 @@ interface EventItem {
   status?: 'DRAFT' | 'UPCOMING' | 'ON_SALE'; saleOpenAt?: string | null;
 }
 interface VenueOption { id: number; name: string; }
-interface TicketInput { type: string; price: string; quantity: string; seating: 'SEATED' | 'GENERAL'; }
+// description: what the tier includes; color: '' = automatic colour.
+interface TicketInput { type: string; price: string; quantity: string; seating: 'SEATED' | 'GENERAL'; description: string; color: string; }
 // An already-saved tier, held as strings so it can be typed into directly.
 // seating is read-only here — switching a tier between SEATED and GENERAL
 // after seats (or GA holds) already exist would orphan data, so it's fixed
 // at creation and just displayed, not editable.
-interface ExistingTicketInput { id: number; type: string; price: string; quantity: string; seating?: 'SEATED' | 'GENERAL'; }
+interface ExistingTicketInput {
+  id: number; type: string; price: string; quantity: string; seating?: 'SEATED' | 'GENERAL';
+  description: string; color: string;
+}
+
+/** The tier's colour; empty means the automatic one (seat map or palette). */
+function TierColor({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <span className={`admin-tier-color${value ? '' : ' admin-tier-color--auto'}`}>
+      <input
+        type="color"
+        value={value || '#9ca3af'}
+        onChange={(e) => onChange(e.target.value)}
+        title={t.ad_ev_ticket_color_title}
+        aria-label={t.ad_ev_ticket_color_title}
+      />
+      {value && (
+        <button type="button" onClick={() => onChange('')} title={t.ad_ev_ticket_color_clear} aria-label={t.ad_ev_ticket_color_clear}>×</button>
+      )}
+    </span>
+  );
+}
 
 const CATEGORIES = ['Âm nhạc', 'Thể thao', 'Sân khấu', 'Hội thảo', 'Triển lãm', 'Ẩm thực', 'Khác'];
 
@@ -90,7 +116,7 @@ export default function AdminEvents() {
 
   const openCreate = () => {
     setEditingId(null); setForm(EMPTY_FORM); setFormError(null);
-    setTicketInputs([{ type: 'Standard', price: '', quantity: '', seating: 'SEATED' }]);
+    setTicketInputs([{ type: 'Standard', price: '', quantity: '', seating: 'SEATED', description: '', color: '' }]);
     setExistingTickets([]);
     originalTickets.current = {};
     setShowModal(true);
@@ -110,9 +136,12 @@ export default function AdminEvents() {
       saleOpenAt: toLocalInput(ev.saleOpenAt),
     });
     setTicketInputs([]);
-    const saved = ev.tickets || [];
+    // By id: Postgres returns a just-updated row last, so without this the
+    // tiers would swap places after every save.
+    const saved = [...(ev.tickets || [])].sort((a, b) => a.id - b.id);
     setExistingTickets(saved.map((t) => ({
       id: t.id, type: t.type, price: String(t.price), quantity: String(t.quantity), seating: t.seating,
+      description: t.description ?? '', color: t.color ?? '',
     })));
     originalTickets.current = Object.fromEntries(saved.map((t) => [t.id, t]));
     setShowModal(true);
@@ -145,7 +174,11 @@ export default function AdminEvents() {
     try {
       const venueId = form.venueId ? Number(form.venueId) : null;
       const newTickets = ticketInputs.filter((t) => t.type && t.price && t.quantity)
-        .map((t) => ({ type: t.type, price: Number(t.price), quantity: Number(t.quantity), seating: t.seating }));
+        .map((t) => ({
+          type: t.type, price: Number(t.price), quantity: Number(t.quantity), seating: t.seating,
+          ...(t.description.trim() ? { description: t.description.trim() } : {}),
+          ...(t.color ? { color: t.color } : {}),
+        }));
 
       // Send absolute instants, never the bare wall-clock the inputs hold
       const payload = {
@@ -163,10 +196,12 @@ export default function AdminEvents() {
         for (const t of existingTickets) {
           const before = originalTickets.current[t.id];
           if (!before) continue;
-          const patch: Record<string, string | number> = {};
+          const patch: Record<string, string | number | null> = {};
           if (t.type !== before.type) patch.type = t.type;
           if (Number(t.price) !== before.price) patch.price = Number(t.price);
           if (Number(t.quantity) !== before.quantity) patch.quantity = Number(t.quantity);
+          if (t.description.trim() !== (before.description ?? '')) patch.description = t.description.trim();
+          if (t.color !== (before.color ?? '')) patch.color = t.color || null;
           if (Object.keys(patch).length) {
             await api.put(`/admin/tickets/${t.id}`, patch);
           }
@@ -202,13 +237,13 @@ export default function AdminEvents() {
     }
   };
 
-  const addTicketInput = () => setTicketInputs([...ticketInputs, { type: '', price: '', quantity: '', seating: 'SEATED' }]);
+  const addTicketInput = () => setTicketInputs([...ticketInputs, { type: '', price: '', quantity: '', seating: 'SEATED', description: '', color: '' }]);
   const updateTicketInput = (idx: number, field: keyof TicketInput, val: string) => {
     const copy = [...ticketInputs]; copy[idx] = { ...copy[idx], [field]: val }; setTicketInputs(copy);
   };
   const removeTicketInput = (idx: number) => setTicketInputs(ticketInputs.filter((_, i) => i !== idx));
 
-  const updateExistingTicket = (id: number, field: 'type' | 'price' | 'quantity', val: string) =>
+  const updateExistingTicket = (id: number, field: 'type' | 'price' | 'quantity' | 'description' | 'color', val: string) =>
     setExistingTickets((list) => list.map((t) => (t.id === id ? { ...t, [field]: val } : t)));
 
   if (loading) return <div className="admin-loading"><div className="edp-spinner" /></div>;
@@ -535,6 +570,7 @@ export default function AdminEvents() {
                           placeholder={t.ad_ev_ticket_qty_ph}
                           style={{ width: 70 }}
                         />
+                        <TierColor value={tk.color} onChange={(v) => updateExistingTicket(tk.id, 'color', v)} />
                         {/* Fixed at creation — see the ExistingTicketInput comment for why
                             this isn't editable. */}
                         <span
@@ -548,6 +584,14 @@ export default function AdminEvents() {
                         >
                           {tk.seating === 'GENERAL' ? t.ad_ev_seating_ga_short : t.ad_ev_seating_seated_short}
                         </span>
+                        <textarea
+                          className="admin-form-input admin-ticket-desc"
+                          rows={2}
+                          maxLength={2000}
+                          value={tk.description}
+                          onChange={(e) => updateExistingTicket(tk.id, 'description', e.target.value)}
+                          placeholder={t.ad_ev_ticket_desc_ph}
+                        />
                       </div>
                     ))}
                   </div>
@@ -562,6 +606,7 @@ export default function AdminEvents() {
                     <input className="admin-form-input" value={tk.type} onChange={(e) => updateTicketInput(i, 'type', e.target.value)} placeholder={t.ad_ev_ticket_type_ph} style={{ flex: 1 }} />
                     <input className="admin-form-input" type="number" value={tk.price} onChange={(e) => updateTicketInput(i, 'price', e.target.value)} placeholder={t.ad_ev_ticket_price_ph} style={{ width: 110 }} />
                     <input className="admin-form-input" type="number" value={tk.quantity} onChange={(e) => updateTicketInput(i, 'quantity', e.target.value)} placeholder={t.ad_ev_ticket_qty_ph} style={{ width: 70 }} />
+                    <TierColor value={tk.color} onChange={(v) => updateTicketInput(i, 'color', v)} />
                     <select
                       className="admin-form-input"
                       value={tk.seating}
@@ -573,6 +618,14 @@ export default function AdminEvents() {
                       <option value="GENERAL">{t.ad_ev_opt_ga}</option>
                     </select>
                     <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => removeTicketInput(i)} type="button">×</button>
+                    <textarea
+                      className="admin-form-input admin-ticket-desc"
+                      rows={2}
+                      maxLength={2000}
+                      value={tk.description}
+                      onChange={(e) => updateTicketInput(i, 'description', e.target.value)}
+                      placeholder={t.ad_ev_ticket_desc_ph}
+                    />
                   </div>
                 ))}
               </div>
