@@ -11,6 +11,7 @@ import { cdnImage } from '@/lib/image';
 import { useTranslation, fmt, tr } from '@/lib/i18n';
 import { isOnSale, upcomingLabel, effectiveSaleStatus } from '@/lib/eventStatus';
 import TicketTypeCard from '@/components/tickets/TicketTypeCard';
+import GaTierRow from '@/components/tickets/GaTierRow';
 import SeatMap, { getZoneColor } from '@/components/tickets/SeatMap';
 import VenueSeatMap from '@/components/tickets/VenueSeatMap';
 import HallSeatMap, { isHallLayout } from '@/components/tickets/HallSeatMap';
@@ -23,10 +24,15 @@ interface TicketUpdatePayload { ticketId: number; availableQuantity: number; }
 
 const MAX_SEATS = 10;
 
-/** Open on the first tier a buyer can actually buy, not merely the first one. */
+/**
+ * Open on the first tier a buyer can actually buy, not merely the first one.
+ * Standing-only events open with nothing picked: the buyer sets a quantity
+ * on the tier they want.
+ */
 function initialTicket(ev: EventDetail): Ticket | null {
   const mapped = mappedTicketIds(ev);
   const tickets = ev.tickets ?? [];
+  if (tickets.every((t) => t.seating === 'GENERAL')) return null;
   return tickets.find((t) => {
     const a = ticketAvailability(t, mapped);
     return a.released && a.available > 0;
@@ -301,6 +307,17 @@ export default function TicketSelectionPage() {
   const zoneColor = layoutZoneColor ?? (selectedTicket ? getZoneColor(selectedTicket.type, tickets.findIndex((t) => t.id === selectedTicket.id)).color : '#e02020');
   const totalPrice = selectedTicket ? selectedTicket.price * chosenCount : 0;
   const hasSeats = tickets.some((tk) => tk.seating !== 'GENERAL' && (tk.seats?.length ?? 0) > 0);
+  // Standing tickets only: no hall to show, so the tiers are the whole page.
+  const gaOnly = tickets.length > 0 && tickets.every((tk) => tk.seating === 'GENERAL');
+  // Dearest first, as box offices list them.
+  const ordered = [...tickets].sort((a, b) => b.price - a.price);
+  const colorOf = (tk: Ticket) => tierColors?.get(tk.id) ?? tk.color ?? getZoneColor(tk.type, tickets.indexOf(tk)).color;
+  const setGaPick = (ticket: Ticket, quantity: number) => {
+    setHoldError(null);
+    if (quantity <= 0) { setSelectedTicket(null); setGaQuantity(1); return; }
+    setSelectedTicket(ticket);
+    setGaQuantity(quantity);
+  };
 
   return (
     <main className="tsp-root">
@@ -327,14 +344,38 @@ export default function TicketSelectionPage() {
           </div>
         </div>
 
+        {gaOnly ? (
+          /* Standing only: the poster beside the list of tiers, each with
+             its own quantity. One tier per booking. */
+          <div className="tsp-ga">
+            <img
+              src={cdnImage(event.bannerUrl, 800)}
+              alt="" className="tsp-ga__poster"
+            />
+            <div className="tsp-ga__list">
+              <p className="tsp-ga__lead">{t.ts_ga_lead}</p>
+              {ordered.map((ticket) => (
+                <GaTierRow
+                  key={ticket.id}
+                  ticket={ticket}
+                  color={colorOf(ticket)}
+                  available={availabilityOf(ticket).available}
+                  quantity={selectedTicket?.id === ticket.id ? gaQuantity : 0}
+                  max={MAX_SEATS}
+                  onChange={(q) => setGaPick(ticket, q)}
+                />
+              ))}
+            </div>
+          </div>
+        ) : <>
         {/* Tiers across the top: what each costs and includes */}
         {tickets.length === 0 ? <p className="tsp-empty-text">{t.ts_none_on_sale}</p> : (
           <div className="tsp-tiers">
-            {tickets.map((ticket, i) => (
+            {ordered.map((ticket) => (
               <TicketTypeCard
                 key={ticket.id}
                 ticket={ticket}
-                index={i}
+                index={tickets.indexOf(ticket)}
                 color={tierColors?.get(ticket.id)}
                 selected={selectedTicket?.id === ticket.id}
                 available={availabilityOf(ticket).available}
@@ -407,10 +448,11 @@ export default function TicketSelectionPage() {
             <SeatMap tickets={tickets} selectedSeats={selectedSeats} onSelectSeat={handleSelectSeat} busy={holdLoading} maxSeats={MAX_SEATS} />
           )}
         </section>
+        </>}
 
         <p className="tsp-hold-note">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.6" stroke="currentColor" strokeWidth="1.4"/><path d="M8 4.6V8l2.2 1.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>
-          <span>{t.ts_hold_note} {t.ts_secure_note}</span>
+          <span>{gaOnly ? t.ts_hold_note_ga : t.ts_hold_note} {t.ts_secure_note}</span>
         </p>
       </div>
 
@@ -430,7 +472,7 @@ export default function TicketSelectionPage() {
               </>
             ) : (
               <span className="tsp-bar__hint">
-                {!selectedTicket ? t.ts_pick_type : fmt(t.ts_pick_seats_hint, { max: MAX_SEATS })}
+                {gaOnly ? t.ts_pick_quantity : !selectedTicket ? t.ts_pick_type : fmt(t.ts_pick_seats_hint, { max: MAX_SEATS })}
               </span>
             )}
             {holdError && <p className="tsp-bar__error" role="alert">{holdError}</p>}
