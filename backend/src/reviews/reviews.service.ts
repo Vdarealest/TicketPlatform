@@ -35,6 +35,19 @@ function publicReview(r: Review) {
   };
 }
 
+/** Checks rating and comment; returns the trimmed comment. */
+function validateReview(rating: number, comment: string): string {
+  if (rating < 1 || rating > 5 || !Number.isInteger(rating)) {
+    throw new BadRequestException('Đánh giá phải từ 1 đến 5 sao.');
+  }
+  const text = (comment ?? '').trim();
+  if (!text) throw new BadRequestException('Vui lòng nhập bình luận.');
+  if (text.length > 1000) {
+    throw new BadRequestException('Bình luận tối đa 1000 ký tự.');
+  }
+  return text;
+}
+
 @Injectable()
 export class ReviewsService {
   constructor(
@@ -56,17 +69,7 @@ export class ReviewsService {
     rating: number,
     comment: string,
   ) {
-    if (rating < 1 || rating > 5 || !Number.isInteger(rating)) {
-      throw new BadRequestException('Đánh giá phải từ 1 đến 5 sao.');
-    }
-
-    if (!comment.trim()) {
-      throw new BadRequestException('Vui lòng nhập bình luận.');
-    }
-
-    if (comment.trim().length > 1000) {
-      throw new BadRequestException('Bình luận tối đa 1000 ký tự.');
-    }
+    const text = validateReview(rating, comment);
 
     const event = await this.eventRepository.findOne({
       where: { id: eventId },
@@ -102,23 +105,12 @@ export class ReviewsService {
       throw new BadRequestException('Bạn đã đánh giá sự kiện này rồi.');
     }
 
-    // Screened before anything is stored: a blocked comment is never saved.
-    const text = comment.trim();
-    const check = await this.moderation.assess(text);
-    if (check.verdict === 'block') {
-      throw new BadRequestException(
-        'Nhận xét có ngôn từ thô tục, xúc phạm hoặc thù ghét nên không thể đăng. Vui lòng sửa lại.',
-      );
-    }
-
     const review = this.reviewRepository.create({
       user: { id: userId },
       event: { id: eventId },
       rating,
       comment: text,
-      status: check.verdict === 'flag' ? 'PENDING' : 'APPROVED',
-      moderationReason: check.reason,
-      toxicity: check.toxicity,
+      ...(await this.screen(text)),
     });
 
     await this.reviewRepository.save(review);
@@ -158,6 +150,54 @@ export class ReviewsService {
       total,
       avgRating: Math.round(avgRating * 10) / 10,
       mine: mine ? { ...publicReview(mine), status: mine.status } : null,
+    };
+  }
+
+  /**
+   * The author edits their own review. The new text goes through moderation
+   * again, exactly like a new review: it may be published, held for an admin
+   * or refused. Editing a held or rejected review is how its author fixes it.
+   */
+  async update(
+    reviewId: number,
+    userId: number,
+    rating: number,
+    comment: string,
+  ) {
+    const text = validateReview(rating, comment);
+    const review = await this.reviewRepository.findOne({
+      where: { id: reviewId },
+      relations: ['user'],
+    });
+    if (!review) throw new NotFoundException('Đánh giá không tồn tại.');
+    if (review.user.id !== userId) {
+      throw new ForbiddenException(
+        'Bạn không thể sửa đánh giá của người khác.',
+      );
+    }
+
+    Object.assign(review, { rating, comment: text }, await this.screen(text));
+    await this.reviewRepository.save(review);
+    return { ...publicReview(review), status: review.status };
+  }
+
+  /**
+   * Moderation for a review's text: refuses it outright (nothing is stored)
+   * or returns the status and reason to store with it.
+   */
+  private async screen(text: string) {
+    const check = await this.moderation.assess(text);
+    if (check.verdict === 'block') {
+      throw new BadRequestException(
+        'Nhận xét có ngôn từ thô tục, xúc phạm hoặc thù ghét nên không thể đăng. Vui lòng sửa lại.',
+      );
+    }
+    return {
+      status: (check.verdict === 'flag'
+        ? 'PENDING'
+        : 'APPROVED') as ReviewStatus,
+      moderationReason: check.reason,
+      toxicity: check.toxicity,
     };
   }
 

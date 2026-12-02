@@ -79,6 +79,21 @@ export class ReviewsController {
     );
   }
 
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard)
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthRequest,
+    @Body() body: CreateReviewDto,
+  ) {
+    return this.reviewsService.update(
+      id,
+      req.user.userId,
+      body.rating,
+      body.comment,
+    );
+  }
+
   @Delete(':id')
   @UseGuards(JwtAuthGuard)
   delete(@Param('id', ParseIntPipe) id: number, @Req() req: AuthRequest) {

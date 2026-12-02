@@ -601,6 +601,9 @@ describe('Vietix API (e2e)', () => {
     const as = (t: string) => ({ Authorization: `Bearer ${t}` });
 
     beforeAll(async () => {
+      // Word list only: keeps verdicts deterministic and the run offline.
+      delete process.env.OPENAI_API_KEY;
+      delete process.env.PERSPECTIVE_API_KEY;
       const [ev] = await db.query(
         `INSERT INTO event (title, description, location, "bannerUrl", "startTime", "endTime", status)
          VALUES ('E2E Past Show', 'desc', 'Hà Nội', '', now() - interval '3 days', now() - interval '2 days', 'ON_SALE')
@@ -728,6 +731,56 @@ describe('Vietix API (e2e)', () => {
         .expect(200);
       expect(after.body.total).toBe(2);
       expect(after.body.avgRating).toBe(3);
+    });
+
+    it('lets the author edit, and moderates the new text again', async () => {
+      const mine = async () =>
+        (
+          await api()
+            .get(`/reviews/event/${pastEventId}`)
+            .set(as(people[1].token))
+            .expect(200)
+        ).body as { total: number; mine: { id: number; status: string } };
+      const { mine: review } = await mine();
+
+      // Someone else's review: refused.
+      await api()
+        .patch(`/reviews/${review.id}`)
+        .set(as(people[2].token))
+        .send({ rating: 5, comment: 'Hay' })
+        .expect(403);
+
+      // A rude edit goes back to the admin queue and leaves the public list.
+      const rude = await api()
+        .patch(`/reviews/${review.id}`)
+        .set(as(people[1].token))
+        .send({ rating: 2, comment: 'Tổ chức như đm' })
+        .expect(200);
+      expect(rude.body.status).toBe('PENDING');
+      expect((await mine()).total).toBe(1);
+
+      // A vile edit is refused and the stored review is unchanged.
+      await api()
+        .patch(`/reviews/${review.id}`)
+        .set(as(people[1].token))
+        .send({ rating: 1, comment: 'đ.ụ m.á' })
+        .expect(400);
+      const [stored] = await db.query(
+        `SELECT comment FROM review WHERE id = $1`,
+        [review.id],
+      );
+      expect(stored.comment).toBe('Tổ chức như đm');
+
+      // Fixed by its author: published again with the new rating.
+      const clean = await api()
+        .patch(`/reviews/${review.id}`)
+        .set(as(people[1].token))
+        .send({ rating: 4, comment: 'Xếp hàng hơi lâu nhưng show rất hay' })
+        .expect(200);
+      expect(clean.body).toMatchObject({ status: 'APPROVED', rating: 4 });
+      const after = await mine();
+      expect(after.total).toBe(2);
+      expect(after.mine).toMatchObject({ status: 'APPROVED' });
     });
   });
 
