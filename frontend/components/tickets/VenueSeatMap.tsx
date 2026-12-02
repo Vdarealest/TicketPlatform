@@ -14,6 +14,7 @@ import {
   isArcSection,
   ARC_SECTION_DEFAULTS,
 } from '@/lib/seatGeometry';
+import { presentLayout } from '@/lib/seatColors';
 
 interface VenueSeatMapProps {
   layout: SeatLayout;
@@ -21,6 +22,8 @@ interface VenueSeatMapProps {
   selectedSeats: Seat[];
   onSelectSeat: (ticket: Ticket, seat: Seat) => void;
   onZoneFocus?: (ticket: Ticket) => void;
+  /** The tier being bought: its zones stay lit, the others are dimmed. */
+  activeTicketId?: number | null;
   busy?: boolean;
   maxSeats?: number;
 }
@@ -48,8 +51,11 @@ interface PlacedSection {
  */
 const TOUCH_PX_PER_UNIT = 1.36;
 
-export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectSeat, onZoneFocus, busy, maxSeats = 10 }: VenueSeatMapProps) {
+export default function VenueSeatMap({ layout: rawLayout, tickets, selectedSeats, onSelectSeat, onZoneFocus, activeTicketId, busy, maxSeats = 10 }: VenueSeatMapProps) {
   const { lang } = useTranslation();
+  // One colour per tier and distinct zone names (see lib/seatColors). Memoised
+  // on the props so the seat placement below is not redone on every render.
+  const layout = useMemo(() => presentLayout(rawLayout, tickets), [rawLayout, tickets]);
   const [zoomId, setZoomId] = useState<string | null>(null);
   // Hover glow only tracked while zoomed — overview can have thousands of
   // dots, so per-seat interactivity stays scoped to the one zone in view.
@@ -157,6 +163,20 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
   }, [zoomed, view]);
 
   const totalSeats = placed.reduce((a, p) => a + p.seats.length, 0);
+  const seatAriaLabel = (seat: Seat, ticket: Ticket | null, booked: boolean, held: boolean) => {
+    const state = booked ? (lang === 'en' ? ', sold' : ', đã bán') : held ? (lang === 'en' ? ', held' : ', đang giữ') : '';
+    return `${seat.label}${ticket ? ` — ${ticket.type}, ${formatCurrencyVND(ticket.price)}` : ''}${state}`;
+  };
+  // Overview only: zones of other tiers step back so the chosen tier stands out.
+  const dimmed = (ticket: Ticket | null) =>
+    !zoomId && activeTicketId != null && ticket?.id !== activeTicketId;
+  // Zone chips grouped by tier, in the order the tiers are listed.
+  const tierIndex = (t: Ticket | null) => (t ? tickets.findIndex((x) => x.id === t.id) : Infinity);
+  const legendOrder = placed
+    .filter((p) => p.ticket)
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => tierIndex(a.p.ticket) - tierIndex(b.p.ticket) || a.i - b.i)
+    .map(({ p }) => p);
   const touchZoom = coarsePointer && !!zoomed;
   // Only worth saying when the zone really is wider than the screen.
   const zoneWiderThanScreen = touchZoom && activeView.w * TOUCH_PX_PER_UNIT > window.innerWidth - 32;
@@ -210,7 +230,10 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
           className="vsm-canvas vsm-canvas--fade"
           viewBox={`${activeView.x} ${activeView.y} ${activeView.w} ${activeView.h}`}
           style={touchZoom ? { minWidth: Math.round(activeView.w * TOUCH_PX_PER_UNIT) } : undefined}
-          role="img"
+          // A picture in the overview, but a group of seat buttons once zoomed:
+          // role="img" would hide those buttons from screen readers.
+          role={zoomed ? 'group' : 'img'}
+          aria-label={zoomed ? zoomed.sec.label : (lang === 'en' ? 'Seat map' : 'Sơ đồ chỗ ngồi')}
         >
           <defs>
             {/* Stage: brushed-metal gradient instead of a flat grey slab */}
@@ -320,7 +343,7 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
                 };
 
                 return (
-                  <g key={sec.id}>
+                  <g key={sec.id} className={dimmed(ticket) ? 'vsm-zone--dimmed' : undefined}>
                     <path
                       d={arcWedgePath(dsec)}
                       fill={noTicket ? sec.color : `url(#vsm-zone-${sec.id})`}
@@ -420,6 +443,19 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
                               e.stopPropagation();
                               if (clickable && ticket) onSelectSeat(ticket, seat);
                             }}
+                            // Keyboard and screen readers: each seat of the zoomed zone is
+                            // a toggle button (legend chips zoom in, Tab walks the seats).
+                            role={isZoomedHere ? 'button' : undefined}
+                            tabIndex={isZoomedHere && clickable ? 0 : undefined}
+                            aria-pressed={isZoomedHere ? isSelected : undefined}
+                            aria-disabled={isZoomedHere && !clickable ? true : undefined}
+                            aria-label={isZoomedHere ? seatAriaLabel(seat, ticket, isBooked, isHeld) : undefined}
+                            onKeyDown={(e) => {
+                              if ((e.key === 'Enter' || e.key === ' ') && clickable && ticket) {
+                                e.preventDefault();
+                                onSelectSeat(ticket, seat);
+                              }
+                            }}
                           >
                             <title>{seat.label}{ticket ? ` — ${ticket.type}` : ''}{isBooked ? (lang === 'en' ? ' (sold)' : ' (đã bán)') : isHeld ? (lang === 'en' ? ' (held)' : ' (đang giữ)') : ''}</title>
                           </circle>
@@ -495,7 +531,7 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
               }
 
               return (
-                <g key={sec.id} transform={`rotate(${rot},${cx},${cy})`}>
+                <g key={sec.id} transform={`rotate(${rot},${cx},${cy})`} className={dimmed(ticket) ? 'vsm-zone--dimmed' : undefined}>
                   {/* Zone box: always zoomable */}
                   <rect
                     x={dsec.x} y={dsec.y} width={w} height={h} rx={4}
@@ -619,6 +655,19 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
                               e.stopPropagation();
                               if (clickable && ticket) onSelectSeat(ticket, seat);
                             }}
+                            // Keyboard and screen readers: each seat of the zoomed zone is
+                            // a toggle button (legend chips zoom in, Tab walks the seats).
+                            role={isZoomedHere ? 'button' : undefined}
+                            tabIndex={isZoomedHere && clickable ? 0 : undefined}
+                            aria-pressed={isZoomedHere ? isSelected : undefined}
+                            aria-disabled={isZoomedHere && !clickable ? true : undefined}
+                            aria-label={isZoomedHere ? seatAriaLabel(seat, ticket, isBooked, isHeld) : undefined}
+                            onKeyDown={(e) => {
+                              if ((e.key === 'Enter' || e.key === ' ') && clickable && ticket) {
+                                e.preventDefault();
+                                onSelectSeat(ticket, seat);
+                              }
+                            }}
                           >
                             <title>{seat.label}{ticket ? ` — ${ticket.type}` : ''}{isBooked ? (lang === 'en' ? ' (sold)' : ' (đã bán)') : isHeld ? (lang === 'en' ? ' (held)' : ' (đang giữ)') : ''}</title>
                           </circle>
@@ -676,11 +725,11 @@ export default function VenueSeatMap({ layout, tickets, selectedSeats, onSelectS
 
       {/* Zone legend: click to zoom */}
       <div className="vsm-legend">
-        {placed.filter((p) => p.ticket).map(({ sec, ticket, seats, available }) => (
+        {legendOrder.map(({ sec, ticket, seats, available }) => (
           <button
             key={sec.id}
             type="button"
-            className={`vsm-legend-item ${zoomId === sec.id ? 'vsm-legend-item--active' : ''}`}
+            className={`vsm-legend-item ${zoomId === sec.id ? 'vsm-legend-item--active' : ''} ${dimmed(ticket) ? 'vsm-legend-item--dimmed' : ''}`}
             onClick={() => (zoomId === sec.id ? setZoomId(null) : focusZone(sec.id, ticket))}
           >
             <span className="vsm-legend-dot" style={{ background: sec.color, boxShadow: `0 0 0 3px ${sec.color}30` }} />

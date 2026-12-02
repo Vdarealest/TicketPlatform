@@ -2671,54 +2671,6 @@ button.tsp-error__link {
   transition: color 0.15s;
 }
 
-.tsp-session-bar {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 104px;
-  padding: 14px 12px;
-  border-radius: 20px;
-  background: #ef4444;
-  color: #fff;
-  box-shadow: 0 10px 28px rgba(239,68,68,0.35);
-  text-align: center;
-}
-
-.tsp-session-bar__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba(255,255,255,0.18);
-  font-size: 16px;
-  margin-bottom: 2px;
-}
-
-.tsp-session-bar__time {
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-}
-
-.tsp-session-bar__label {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.3;
-  opacity: 0.95;
-}
-
-.tsp-session-bar--low {
-  background: #b91c1c;
-  box-shadow: 0 10px 28px rgba(185,28,28,0.4);
-}
-
 .tsp-back:hover {
   color: var(--text-primary) !important;
 }
@@ -7063,4 +7015,45 @@ button.tsp-error__link {
     flex: 0 0 auto;
     scroll-snap-align: start;
   }
+}
+
+/* Seat map overview: zones of tiers other than the one being bought step back. */
+.vsm-zone--dimmed {
+  opacity: 0.4;
+  transition: opacity 0.2s ease;
+}
+.vsm-legend-item--dimmed {
+  opacity: 0.5;
+}
+
+/* ── Dark mode: ticket page and checkout bits that were still light ── */
+[data-theme="dark"] .tsp-card__badge {
+  background: var(--surface-tertiary);
+  color: var(--text-secondary);
+}
+[data-theme="dark"] .tsp-summary__hint {
+  background: var(--surface-secondary);
+  color: var(--text-secondary);
+}
+[data-theme="dark"] .tsp-summary__divider,
+[data-theme="dark"] .checkout-card .tsp-summary__divider {
+  background: var(--border-primary);
+}
+[data-theme="dark"] .tsp-summary__timer {
+  background: rgba(234, 88, 12, 0.12);
+  border-color: rgba(234, 88, 12, 0.35);
+  color: #fdba74;
+}
+/* The light theme dims a black button; on a dark page that made it vanish. */
+[data-theme="dark"] .tsp-reserve-btn:disabled {
+  background: var(--surface-tertiary) !important;
+  color: var(--text-tertiary);
+  opacity: 1;
+  box-shadow: none;
+}
+
+/* Keyboard focus on a seat of the zoomed zone. */
+.vsm-canvas circle[role='button']:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }

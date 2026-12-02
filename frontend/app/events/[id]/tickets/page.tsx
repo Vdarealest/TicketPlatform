@@ -15,6 +15,7 @@ import SeatMap, { getZoneColor } from '@/components/tickets/SeatMap';
 import VenueSeatMap from '@/components/tickets/VenueSeatMap';
 import { ticketAvailability } from '@/lib/ticketAvailability';
 import NotFoundView from '@/components/common/NotFoundView';
+import { ticketColorMap } from '@/lib/seatColors';
 
 interface SeatUpdatePayload { ticketId: number; seatId: number; status: Seat['status']; }
 interface TicketUpdatePayload { ticketId: number; availableQuantity: number; }
@@ -299,7 +300,9 @@ export default function TicketSelectionPage() {
   const chosenCount = gaSoldOut ? 0 : isGA ? gaQuantity : selectedSeats.length;
   const formattedDate = event.startTime ? new Date(event.startTime).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : null;
   const step = !selectedTicket ? 1 : chosenCount === 0 ? 2 : 3;
-  const layoutZoneColor = selectedTicket && layout ? layout.sections.find((s) => s.ticketId === selectedTicket.id)?.color : undefined;
+  // Same per-tier colours the map draws with (lib/seatColors).
+  const tierColors = layout ? ticketColorMap(layout.sections, tickets) : null;
+  const layoutZoneColor = selectedTicket ? tierColors?.get(selectedTicket.id) : undefined;
   const zoneColor = layoutZoneColor ?? (selectedTicket ? getZoneColor(selectedTicket.type, tickets.findIndex((t) => t.id === selectedTicket.id)).color : '#e02020');
   const totalPrice = selectedTicket ? selectedTicket.price * chosenCount : 0;
 
@@ -352,7 +355,7 @@ export default function TicketSelectionPage() {
                       key={ticket.id}
                       ticket={ticket}
                       index={i}
-                      color={layout?.sections.find((s) => s.ticketId === ticket.id)?.color}
+                      color={tierColors?.get(ticket.id)}
                       selected={selectedTicket?.id === ticket.id}
                       available={availabilityOf(ticket).available}
                       released={availabilityOf(ticket).released}
@@ -409,6 +412,7 @@ export default function TicketSelectionPage() {
                   selectedSeats={selectedSeats}
                   onSelectSeat={handleSelectSeat}
                   onZoneFocus={(ticket) => { if (selectedSeats.length === 0) setSelectedTicket(ticket); }}
+                  activeTicketId={selectedTicket?.id ?? null}
                   busy={holdLoading}
                   maxSeats={MAX_SEATS}
                 />
