@@ -49,7 +49,7 @@ export const TERMS: Record<string, LegalDocContent> = {
         heading: '3. Mua vé và thanh toán',
         blocks: [
           p(
-            'Khi mua vé trên Vietix, bạn đồng ý thanh toán đầy đủ số tiền được hiển thị tại thời điểm giao dịch. Giá vé có thể thay đổi tuỳ theo sự kiện và thời điểm mua. Vietix sử dụng các cổng thanh toán bên thứ ba (VNPay, MoMo) và không lưu trữ thông tin thẻ của bạn.',
+            'Khi mua vé trên Vietix, bạn đồng ý thanh toán đầy đủ số tiền được hiển thị tại thời điểm giao dịch. Giá vé có thể thay đổi tuỳ theo sự kiện và thời điểm mua. Vietix nhận thanh toán bằng chuyển khoản ngân hàng qua mã VietQR và không lưu trữ thông tin thẻ hay thông tin đăng nhập ngân hàng của bạn.',
           ),
         ],
       },
@@ -133,7 +133,7 @@ export const TERMS: Record<string, LegalDocContent> = {
         heading: '3. Buying tickets and payment',
         blocks: [
           p(
-            'When you buy a ticket on Vietix you agree to pay the full amount shown at the time of the transaction. Prices may differ from one event or purchase date to another. Vietix uses third-party payment gateways (VNPay, MoMo) and never stores your card details.',
+            'When you buy a ticket on Vietix you agree to pay the full amount shown at the time of the transaction. Prices may differ from one event or purchase date to another. Vietix takes payment by bank transfer through a VietQR code and never stores your card or online-banking details.',
           ),
         ],
       },
@@ -231,7 +231,7 @@ export const PRIVACY: Record<string, LegalDocContent> = {
             'Chúng tôi **không bán** thông tin cá nhân của bạn. Thông tin chỉ được chia sẻ trong các trường hợp:',
           ),
           ul(
-            '**Đối tác thanh toán:** VNPay và MoMo nhận thông tin giao dịch cần thiết để xử lý thanh toán',
+            '**Đối tác thanh toán:** SePay theo dõi các khoản chuyển khoản vào tài khoản của Vietix và chuyển cho chúng tôi thông tin giao dịch (số tiền, nội dung, ngân hàng) để xác nhận đơn',
             '**Ban tổ chức sự kiện:** Nhận danh sách người tham dự để phục vụ check-in',
             '**Yêu cầu pháp lý:** Khi được yêu cầu bởi cơ quan nhà nước có thẩm quyền',
           ),
@@ -326,7 +326,7 @@ export const PRIVACY: Record<string, LegalDocContent> = {
         blocks: [
           p('We **do not sell** your personal information. We share it only in these cases:'),
           ul(
-            '**Payment partners:** VNPay and MoMo receive the transaction details they need to process a payment',
+            '**Payment partners:** SePay watches transfers into the Vietix bank account and passes us the transaction details (amount, note, bank) so we can confirm your order',
             '**Event organisers:** receive the attendee list so they can run check-in',
             '**Legal requests:** when a competent public authority requires it',
           ),

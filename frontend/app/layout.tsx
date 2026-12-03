@@ -30,7 +30,7 @@ export const metadata: Metadata = {
     template: `%s | ${SITE_NAME}`,
   },
   description:
-    "Đặt vé concert, sân khấu và sự kiện tại Việt Nam. Chọn ghế trên sơ đồ, giữ chỗ 15 phút và thanh toán qua VNPay, MoMo.",
+    "Đặt vé concert, sân khấu và sự kiện tại Việt Nam. Chọn ghế trên sơ đồ, giữ chỗ 15 phút và thanh toán bằng VietQR.",
   openGraph: {
     type: "website",
     siteName: SITE_NAME,

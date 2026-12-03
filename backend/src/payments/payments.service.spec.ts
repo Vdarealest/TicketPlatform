@@ -12,7 +12,8 @@ type Row = Record<string, any>;
 
 function repo() {
   return {
-    find: jest.fn(),
+    // Lists default to empty, as the database would answer.
+    find: jest.fn(async (_opts?: unknown): Promise<any[]> => []),
     findOne: jest.fn(),
     save: jest.fn(async (x) => x),
     create: jest.fn((x) => ({ ...x })),
@@ -29,15 +30,6 @@ function setup() {
   const seatRepo = repo();
   const paymentRepo = repo();
   const gateway = { emitSeatUpdate: jest.fn(), emitTicketUpdate: jest.fn() };
-  const vnpay = {
-    createPaymentUrl: jest.fn(() => 'https://vnpay/pay'),
-    verifyIpn: jest.fn(),
-    verifyReturnUrl: jest.fn(),
-  };
-  const momo = {
-    createPayment: jest.fn(async () => ({ payUrl: 'https://momo/pay' })),
-    verifySignature: jest.fn(),
-  };
   const mail = {
     sendTicketConfirmation: jest.fn(
       async (_data: { to: string; tickets: unknown[] }) => undefined,
@@ -53,8 +45,6 @@ function setup() {
     seatRepo as any,
     paymentRepo as any,
     gateway as any,
-    vnpay as any,
-    momo as any,
     mail as any,
   );
   return {
@@ -63,8 +53,6 @@ function setup() {
     seatRepo,
     paymentRepo,
     gateway,
-    vnpay,
-    momo,
     mail,
   };
 }
@@ -88,7 +76,7 @@ function holdReservation(id: number, over: Row = {}): Row {
 
 const pendingPayment = (over: Row = {}): Row => ({
   orderId: 'VTX1',
-  provider: 'VNPAY',
+  provider: 'VIETQR',
   amount: 200000,
   status: 'PENDING',
   reservationIds: [1, 2],
@@ -96,18 +84,25 @@ const pendingPayment = (over: Row = {}): Row => ({
   ...over,
 });
 
-const okIpn = (over: Row = {}) => ({
-  isValid: true,
-  responseCode: '00',
-  txnRef: 'VTX1',
-  amount: 200000,
-  transactionNo: 'T1',
-  bankCode: 'NCB',
-  bankTranNo: 'B1',
-  cardType: 'ATM',
-  payDate: '20261114120000',
+/** SePay webhook: the API key and one incoming bank transfer for ORDER. */
+const KEY = 'sepay-test-key';
+const auth = `Apikey ${KEY}`;
+const ORDER = 'VTX1794647857678AB12';
+const transfer = (over: Row = {}): Row => ({
+  id: 92704,
+  gateway: 'Vietcombank',
+  transactionDate: '2026-11-16 11:08:33',
+  accountNumber: '1017588888',
+  code: null,
+  content: `CT DEN 0123 ${ORDER.toLowerCase()} chuyen tien`,
+  transferType: 'in',
+  description: 'NGUYEN VAN A chuyen tien',
+  transferAmount: 200000,
+  referenceCode: 'FT24012345678',
   ...over,
 });
+const vietqrPayment = (over: Row = {}) =>
+  pendingPayment({ orderId: ORDER, ...over });
 
 describe('PaymentsService', () => {
   const OLD_FLAG = process.env.VIETQR_MANUAL_CONFIRM;
@@ -120,25 +115,6 @@ describe('PaymentsService', () => {
   });
 
   describe('SePay webhook (VietQR)', () => {
-    const KEY = 'sepay-test-key';
-    const auth = `Apikey ${KEY}`;
-    const ORDER = 'VTX1794647857678AB12';
-    const transfer = (over: Row = {}): Row => ({
-      id: 92704,
-      gateway: 'Vietcombank',
-      transactionDate: '2026-11-16 11:08:33',
-      accountNumber: '1017588888',
-      code: null,
-      content: `CT DEN 0123 ${ORDER.toLowerCase()} chuyen tien`,
-      transferType: 'in',
-      description: 'NGUYEN VAN A chuyen tien',
-      transferAmount: 200000,
-      referenceCode: 'FT24012345678',
-      ...over,
-    });
-    const vietqrPayment = (over: Row = {}) =>
-      pendingPayment({ orderId: ORDER, provider: 'VIETQR', ...over });
-
     beforeEach(() => {
       process.env.SEPAY_API_KEY = KEY;
       delete process.env.VIETQR_MANUAL_CONFIRM;
@@ -270,31 +246,30 @@ describe('PaymentsService', () => {
     });
   });
 
-  describe('creating a payment', () => {
-    it('charges the sum of the ticket prices and records a PENDING payment', async () => {
-      const { service, reservationRepo, paymentRepo, vnpay } = setup();
+  describe('creating a VietQR order', () => {
+    beforeEach(() => {
+      process.env.VIETQR_MANUAL_CONFIRM = 'true';
+    });
+
+    it('charges the sum of the ticket prices, records a PENDING payment and puts the order id in the QR note', async () => {
+      const { service, reservationRepo, paymentRepo } = setup();
       reservationRepo.find.mockResolvedValue([
         holdReservation(1),
         holdReservation(2),
       ]);
-      paymentRepo.find.mockResolvedValue([]);
 
-      const res = await service.createVnpayPaymentUrl(
-        [1, 2],
-        { userId: 1 },
-        '1.2.3.4',
-      );
+      const res = await service.createVietQR([1, 2], { userId: 1 });
 
-      expect(res.paymentUrl).toBe('https://vnpay/pay');
-      expect(vnpay.createPaymentUrl).toHaveBeenCalledWith(
-        expect.objectContaining({ amount: 200000, orderId: res.orderId }),
-      );
+      expect(res.amount).toBe(200000);
+      expect(res.orderId).toMatch(/^VTX\d{10,}[A-Z0-9]{4}$/);
+      expect(res.qrUrl).toContain('amount=200000');
+      expect(res.qrUrl).toContain(`addInfo=${res.orderId}`);
       expect(paymentRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({
           orderId: res.orderId,
           amount: 200000,
           status: 'PENDING',
-          provider: 'VNPAY',
+          provider: 'VIETQR',
         }),
       );
     });
@@ -303,7 +278,7 @@ describe('PaymentsService', () => {
       const { service, reservationRepo } = setup();
       reservationRepo.find.mockResolvedValue([holdReservation(1)]);
       await expect(
-        service.createVnpayPaymentUrl([1, 2], { userId: 1 }, ''),
+        service.createVietQR([1, 2], { userId: 1 }),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
@@ -313,7 +288,7 @@ describe('PaymentsService', () => {
         holdReservation(1, { user: { id: 99 } }),
       ]);
       await expect(
-        service.createVnpayPaymentUrl([1], { userId: 1 }, ''),
+        service.createVietQR([1], { userId: 1 }),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(paymentRepo.save).not.toHaveBeenCalled();
     });
@@ -324,11 +299,11 @@ describe('PaymentsService', () => {
         holdReservation(1, { status: 'EXPIRED' }),
       ]);
       await expect(
-        service.createVnpayPaymentUrl([1], { userId: 1 }, ''),
+        service.createVietQR([1], { userId: 1 }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('cancels an earlier pending payment for the same seats (no double charge)', async () => {
+    it('cancels an earlier pending order for the same seats (one live QR)', async () => {
       const { service, reservationRepo, paymentRepo } = setup();
       reservationRepo.find.mockResolvedValue([
         holdReservation(1),
@@ -346,7 +321,7 @@ describe('PaymentsService', () => {
       };
       paymentRepo.find.mockResolvedValue([stale, unrelated]);
 
-      await service.createMomoPaymentUrl([1, 2], { userId: 1 });
+      await service.createVietQR([1, 2], { userId: 1 });
 
       expect(stale.status).toBe('CANCELLED');
       expect(unrelated.status).toBe('PENDING');
@@ -357,6 +332,7 @@ describe('PaymentsService', () => {
     it('is off unless VIETQR_MANUAL_CONFIRM is exactly "true"', () => {
       const { service } = setup();
       delete process.env.VIETQR_MANUAL_CONFIRM;
+      delete process.env.SEPAY_API_KEY;
       expect(service.isVietQREnabled()).toBe(false);
       process.env.VIETQR_MANUAL_CONFIRM = '1';
       expect(service.isVietQREnabled()).toBe(false);
@@ -367,6 +343,7 @@ describe('PaymentsService', () => {
     it('blocks creating and confirming VietQR orders when off', async () => {
       const { service, reservationRepo, paymentRepo } = setup();
       delete process.env.VIETQR_MANUAL_CONFIRM;
+      delete process.env.SEPAY_API_KEY;
       await expect(
         service.createVietQR([1], { userId: 1 }),
       ).rejects.toBeInstanceOf(ForbiddenException);
@@ -382,7 +359,7 @@ describe('PaymentsService', () => {
       const { service, reservationRepo, paymentRepo } = setup();
       process.env.VIETQR_MANUAL_CONFIRM = 'true';
       paymentRepo.findOne.mockResolvedValue(
-        pendingPayment({ provider: 'VIETQR', reservationIds: [1] }),
+        pendingPayment({ reservationIds: [1] }),
       );
       reservationRepo.findOne.mockResolvedValue(holdReservation(1));
 
@@ -394,7 +371,28 @@ describe('PaymentsService', () => {
       );
     });
 
-    it("won't confirm a VNPay order through the VietQR endpoint", async () => {
+    it('tells the buyer when the money came after the hold ran out', async () => {
+      const { service, reservationRepo, paymentRepo } = setup();
+      process.env.VIETQR_MANUAL_CONFIRM = 'true';
+      const payment = pendingPayment({ reservationIds: [1] });
+      paymentRepo.findOne.mockResolvedValue(payment);
+      reservationRepo.findOne.mockResolvedValue(
+        holdReservation(1, { status: 'EXPIRED' }),
+      );
+      const log = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      try {
+        await expect(
+          service.confirmVietQR('VTX1', { userId: 1 }),
+        ).rejects.toThrow(/hoàn tiền/);
+        expect(payment.status).toBe('REFUND_REQUIRED');
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it("won't confirm an older card or wallet order through the VietQR endpoint", async () => {
       const { service, paymentRepo } = setup();
       process.env.VIETQR_MANUAL_CONFIRM = 'true';
       paymentRepo.findOne.mockResolvedValue(
@@ -406,54 +404,16 @@ describe('PaymentsService', () => {
     });
   });
 
-  describe('VNPay IPN', () => {
-    it('rejects an invalid signature without touching the database', async () => {
-      const { service, vnpay, paymentRepo } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn({ isValid: false }));
-      expect(await service.handleVnpayIpn({})).toEqual({
-        RspCode: '97',
-        Message: 'Invalid signature',
-      });
-      expect(paymentRepo.findOne).not.toHaveBeenCalled();
+  describe('a paid order (SePay webhook)', () => {
+    beforeEach(() => {
+      process.env.SEPAY_API_KEY = KEY;
+      delete process.env.VIETQR_MANUAL_CONFIRM;
     });
 
-    it('answers 01 for an unknown order', async () => {
-      const { service, vnpay, paymentRepo } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
-      paymentRepo.findOne.mockResolvedValue(null);
-      expect((await service.handleVnpayIpn({})).RspCode).toBe('01');
-    });
-
-    it('answers 02 and changes nothing for an order already processed (retry-safe)', async () => {
-      const { service, vnpay, paymentRepo } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
-      paymentRepo.findOne.mockResolvedValue(
-        pendingPayment({ status: 'SUCCESS' }),
-      );
-      expect((await service.handleVnpayIpn({})).RspCode).toBe('02');
-      expect(paymentRepo.save).not.toHaveBeenCalled();
-    });
-
-    it('answers 04 when the paid amount differs from what we charged', async () => {
-      const { service, vnpay, paymentRepo } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn({ amount: 1000 }));
-      paymentRepo.findOne.mockResolvedValue(pendingPayment());
-      expect((await service.handleVnpayIpn({})).RspCode).toBe('04');
-      expect(paymentRepo.save).not.toHaveBeenCalled();
-    });
-
-    it('on success marks the payment paid, books the seats and emails the tickets', async () => {
-      const {
-        service,
-        vnpay,
-        paymentRepo,
-        reservationRepo,
-        seatRepo,
-        gateway,
-        mail,
-      } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
-      const payment = pendingPayment();
+    it('books the seats and emails the tickets', async () => {
+      const { service, paymentRepo, reservationRepo, seatRepo, gateway, mail } =
+        setup();
+      const payment = vietqrPayment();
       paymentRepo.findOne.mockResolvedValue(payment);
       const r1 = holdReservation(1);
       const r2 = holdReservation(2);
@@ -461,13 +421,9 @@ describe('PaymentsService', () => {
         async ({ where }) => ({ 1: r1, 2: r2 })[where.id],
       );
 
-      expect(await service.handleVnpayIpn({})).toEqual({
-        RspCode: '00',
-        Message: 'Confirm Success',
-      });
+      await service.handleSepayWebhook(auth, transfer());
 
       expect(payment.status).toBe('SUCCESS');
-      expect(payment.vnpTransactionNo).toBe('T1');
       for (const r of [r1, r2]) {
         expect(r.status).toBe('CONFIRMED');
         expect(r.confirmationCode).toMatch(/^VTX-[0-9A-Z]+-[0-9A-F]{8}$/);
@@ -485,7 +441,7 @@ describe('PaymentsService', () => {
       expect(mail.sendTicketConfirmation).toHaveBeenCalledWith(
         expect.objectContaining({
           to: 'buyer@example.com',
-          orderId: 'VTX1',
+          orderId: ORDER,
           totalAmount: 200000,
         }),
       );
@@ -494,37 +450,46 @@ describe('PaymentsService', () => {
       );
     });
 
-    it('skips reservations that expired before the payment landed', async () => {
-      const { service, vnpay, paymentRepo, reservationRepo, mail } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
+    it('acknowledges a transfer for an unknown order and changes nothing', async () => {
+      const { service, paymentRepo, reservationRepo } = setup();
+      paymentRepo.findOne.mockResolvedValue(null);
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => {});
+      try {
+        expect(await service.handleSepayWebhook(auth, transfer())).toEqual({
+          success: true,
+        });
+        expect(paymentRepo.save).not.toHaveBeenCalled();
+        expect(reservationRepo.findOne).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('skips reservations that expired before the money landed', async () => {
+      const { service, paymentRepo, reservationRepo, mail } = setup();
       paymentRepo.findOne.mockResolvedValue(
-        pendingPayment({ reservationIds: [1] }),
+        vietqrPayment({ reservationIds: [1] }),
       );
       const expired = holdReservation(1, { status: 'EXPIRED' });
       reservationRepo.findOne.mockResolvedValue(expired);
-
-      await service.handleVnpayIpn({});
-
-      expect(expired.status).toBe('EXPIRED');
-      expect(mail.sendTicketConfirmation).not.toHaveBeenCalled();
-    });
-
-    it('marks the payment FAILED on a non-00 response and books nothing', async () => {
-      const { service, vnpay, paymentRepo, reservationRepo } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn({ responseCode: '24' }));
-      const payment = pendingPayment();
-      paymentRepo.findOne.mockResolvedValue(payment);
-
-      expect((await service.handleVnpayIpn({})).RspCode).toBe('00');
-      expect(payment.status).toBe('FAILED');
-      expect(reservationRepo.findOne).not.toHaveBeenCalled();
+      const log = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      try {
+        await service.handleSepayWebhook(auth, transfer());
+        expect(expired.status).toBe('EXPIRED');
+        expect(mail.sendTicketConfirmation).not.toHaveBeenCalled();
+      } finally {
+        log.mockRestore();
+      }
     });
 
     it('emails guest buyers at their checkout address', async () => {
-      const { service, vnpay, paymentRepo, reservationRepo, mail } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
+      const { service, paymentRepo, reservationRepo, mail } = setup();
       paymentRepo.findOne.mockResolvedValue(
-        pendingPayment({ user: null, reservationIds: [1] }),
+        vietqrPayment({ user: null, reservationIds: [1] }),
       );
       reservationRepo.findOne.mockResolvedValue(
         holdReservation(1, {
@@ -534,7 +499,7 @@ describe('PaymentsService', () => {
         }),
       );
 
-      await service.handleVnpayIpn({});
+      await service.handleSepayWebhook(auth, transfer());
 
       expect(mail.sendTicketConfirmation).toHaveBeenCalledWith(
         expect.objectContaining({ to: 'guest@example.com' }),
@@ -542,11 +507,9 @@ describe('PaymentsService', () => {
     });
 
     it('a failing confirmation email neither fails the payment nor goes unhandled', async () => {
-      const { service, vnpay, paymentRepo, reservationRepo, mail } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
-      paymentRepo.findOne.mockResolvedValue(
-        pendingPayment({ reservationIds: [1] }),
-      );
+      const { service, paymentRepo, reservationRepo, mail } = setup();
+      const payment = vietqrPayment({ reservationIds: [1] });
+      paymentRepo.findOne.mockResolvedValue(payment);
       reservationRepo.findOne.mockResolvedValue(holdReservation(1));
       mail.sendTicketConfirmation.mockRejectedValueOnce(new Error('QR failed'));
       const errorLog = jest
@@ -556,8 +519,9 @@ describe('PaymentsService', () => {
       process.on('unhandledRejection', unhandled);
 
       try {
-        expect((await service.handleVnpayIpn({})).RspCode).toBe('00');
+        await service.handleSepayWebhook(auth, transfer());
         await new Promise((r) => setImmediate(r));
+        expect(payment.status).toBe('SUCCESS');
         expect(unhandled).not.toHaveBeenCalled();
         expect(errorLog).toHaveBeenCalledWith(
           'Failed to send confirmation email',
@@ -570,16 +534,15 @@ describe('PaymentsService', () => {
     });
 
     it('formats the emailed event time in Vietnam time, not the server zone', async () => {
-      const { service, vnpay, paymentRepo, reservationRepo, mail } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
+      const { service, paymentRepo, reservationRepo, mail } = setup();
       paymentRepo.findOne.mockResolvedValue(
-        pendingPayment({ reservationIds: [1] }),
+        vietqrPayment({ reservationIds: [1] }),
       );
       const r = holdReservation(1);
       r.ticket.event.startTime = new Date('2026-12-12T12:00:00Z'); // 19:00 in Hanoi
       reservationRepo.findOne.mockResolvedValue(r);
 
-      await service.handleVnpayIpn({});
+      await service.handleSepayWebhook(auth, transfer());
 
       const sent = mail.sendTicketConfirmation.mock.calls[0][0] as {
         tickets: { eventDate: string }[];
@@ -588,76 +551,27 @@ describe('PaymentsService', () => {
     });
   });
 
-  describe('MoMo IPN', () => {
-    const params = {
-      orderId: 'VTX1',
-      amount: '200000',
-      resultCode: '0',
-      transId: 'M1',
-    };
-
-    it('rejects an invalid signature', async () => {
-      const { service, momo, paymentRepo } = setup();
-      momo.verifySignature.mockReturnValue(false);
-      expect((await service.handleMomoIpn(params)).resultCode).toBe(97);
-      expect(paymentRepo.findOne).not.toHaveBeenCalled();
-    });
-
-    it('rejects an amount mismatch', async () => {
-      const { service, momo, paymentRepo } = setup();
-      momo.verifySignature.mockReturnValue(true);
-      paymentRepo.findOne.mockResolvedValue(pendingPayment());
-      expect(
-        (await service.handleMomoIpn({ ...params, amount: '1' })).resultCode,
-      ).toBe(21);
-      expect(paymentRepo.save).not.toHaveBeenCalled();
-    });
-
-    it('confirms the reservations on resultCode 0', async () => {
-      const { service, momo, paymentRepo, reservationRepo } = setup();
-      momo.verifySignature.mockReturnValue(true);
-      const payment = pendingPayment({ provider: 'MOMO', reservationIds: [1] });
-      paymentRepo.findOne.mockResolvedValue(payment);
-      const r = holdReservation(1);
-      reservationRepo.findOne.mockResolvedValue(r);
-
-      expect((await service.handleMomoIpn(params)).resultCode).toBe(0);
-      expect(payment.status).toBe('SUCCESS');
-      expect(r.status).toBe('CONFIRMED');
-    });
-
-    it('is idempotent for an order already processed', async () => {
-      const { service, momo, paymentRepo } = setup();
-      momo.verifySignature.mockReturnValue(true);
-      paymentRepo.findOne.mockResolvedValue(
-        pendingPayment({ status: 'SUCCESS' }),
-      );
-      expect(await service.handleMomoIpn(params)).toEqual({
-        resultCode: 0,
-        message: 'Already processed',
-      });
-      expect(paymentRepo.save).not.toHaveBeenCalled();
-    });
-  });
-
   describe('races and late or repeated payments', () => {
+    beforeEach(() => {
+      process.env.SEPAY_API_KEY = KEY;
+      delete process.env.VIETQR_MANUAL_CONFIRM;
+    });
+
     it('accepts the amount as Postgres returns a bigint (a string)', async () => {
-      const { service, vnpay, paymentRepo, reservationRepo } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
-      const payment = pendingPayment({ amount: '200000' });
+      const { service, paymentRepo, reservationRepo } = setup();
+      const payment = vietqrPayment({ amount: '200000' });
       paymentRepo.findOne.mockResolvedValue(payment);
       reservationRepo.findOne.mockImplementation(async ({ where }) =>
         holdReservation(where.id),
       );
 
-      expect((await service.handleVnpayIpn({})).RspCode).toBe('00');
+      await service.handleSepayWebhook(auth, transfer());
       expect(payment.status).toBe('SUCCESS');
     });
 
-    it('books seats still held when the buyer pays an order they had switched away from', async () => {
-      const { service, vnpay, paymentRepo, reservationRepo } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
-      const payment = pendingPayment({
+    it('books seats still held when the buyer pays an order they had replaced', async () => {
+      const { service, paymentRepo, reservationRepo } = setup();
+      const payment = vietqrPayment({
         status: 'CANCELLED',
         reservationIds: [1],
       });
@@ -665,17 +579,15 @@ describe('PaymentsService', () => {
       const r = holdReservation(1);
       reservationRepo.findOne.mockResolvedValue(r);
 
-      await service.handleVnpayIpn({});
+      await service.handleSepayWebhook(auth, transfer());
 
       expect(r.status).toBe('CONFIRMED');
       expect(payment.status).toBe('SUCCESS');
     });
 
-    it('flags a refund when a second payment arrives for tickets already paid', async () => {
-      const { service, momo, paymentRepo, reservationRepo } = setup();
-      momo.verifySignature.mockReturnValue(true);
-      const payment = pendingPayment({
-        provider: 'MOMO',
+    it('flags a refund when a second transfer arrives for tickets already paid', async () => {
+      const { service, paymentRepo, reservationRepo } = setup();
+      const payment = vietqrPayment({
         status: 'CANCELLED',
         reservationIds: [1],
         amount: 100000,
@@ -688,12 +600,10 @@ describe('PaymentsService', () => {
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => {});
       try {
-        await service.handleMomoIpn({
-          orderId: 'VTX1',
-          amount: '100000',
-          resultCode: '0',
-          transId: 'M1',
-        });
+        await service.handleSepayWebhook(
+          auth,
+          transfer({ transferAmount: 100000 }),
+        );
         expect(payment.status).toBe('REFUND_REQUIRED');
         expect(log).toHaveBeenCalled();
       } finally {
@@ -702,22 +612,21 @@ describe('PaymentsService', () => {
     });
 
     it('lets only one of two simultaneous deliveries settle the payment', async () => {
-      const { service, vnpay, paymentRepo, reservationRepo, mail } = setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
-      paymentRepo.findOne.mockResolvedValue(pendingPayment());
-      // The browser's return claimed it a moment earlier.
+      const { service, paymentRepo, reservationRepo, mail } = setup();
+      paymentRepo.findOne.mockResolvedValue(vietqrPayment());
+      // A resent webhook claimed it a moment earlier.
       paymentRepo.update.mockResolvedValueOnce({ affected: 0 });
 
-      expect((await service.handleVnpayIpn({})).RspCode).toBe('00');
+      expect(await service.handleSepayWebhook(auth, transfer())).toEqual({
+        success: true,
+      });
       expect(reservationRepo.findOne).not.toHaveBeenCalled();
       expect(mail.sendTicketConfirmation).not.toHaveBeenCalled();
     });
 
     it('does not book a hold the expiry job ended at the same instant', async () => {
-      const { service, vnpay, paymentRepo, reservationRepo, seatRepo } =
-        setup();
-      vnpay.verifyIpn.mockReturnValue(okIpn());
-      const payment = pendingPayment({ reservationIds: [1] });
+      const { service, paymentRepo, reservationRepo, seatRepo } = setup();
+      const payment = vietqrPayment({ reservationIds: [1] });
       paymentRepo.findOne.mockResolvedValue(payment);
       const r = holdReservation(1); // read as HOLD…
       reservationRepo.findOne.mockResolvedValue(r);
@@ -727,30 +636,13 @@ describe('PaymentsService', () => {
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => {});
       try {
-        await service.handleVnpayIpn({});
+        await service.handleSepayWebhook(auth, transfer());
         expect(r.status).toBe('HOLD');
         expect(seatRepo.update).not.toHaveBeenCalled();
         expect(payment.status).toBe('REFUND_REQUIRED');
       } finally {
         log.mockRestore();
       }
-    });
-
-    it('tells the buyer on the return page when the money came too late', async () => {
-      const { service, vnpay, paymentRepo } = setup();
-      vnpay.verifyReturnUrl.mockReturnValue({
-        isValid: true,
-        responseCode: '00',
-      });
-      paymentRepo.findOne.mockResolvedValue(
-        pendingPayment({ status: 'REFUND_REQUIRED' }),
-      );
-      const res = await service.handleVnpayReturn({
-        vnp_TxnRef: 'VTX1',
-        vnp_Amount: '20000000',
-      });
-      expect(res.success).toBe(false);
-      expect(res.message).toContain('hoàn tiền');
     });
   });
   describe('payments a stopped server left in PROCESSING', () => {
@@ -800,14 +692,17 @@ describe('PaymentsService', () => {
         ...over,
       });
 
-    it('emails how much comes back; card and wallet payments need no account', async () => {
+    it('emails how much comes back; older card and wallet orders need no account', async () => {
       const { service, reservationRepo, paymentRepo, mail } = setup();
       reservationRepo.find.mockResolvedValue([
         holdReservation(1, { status: 'CONFIRMED' }),
         holdReservation(2, { status: 'EXPIRED' }),
       ]);
 
-      expect(await service.notifyRefund(flagged() as any)).toBeNull();
+      // Orders paid by VNPay / MoMo before VietQR became the only method.
+      expect(
+        await service.notifyRefund(flagged({ provider: 'VNPAY' }) as any),
+      ).toBeNull();
 
       const sent = mail.sendRefundNotice.mock.calls[0][0];
       expect(sent).toMatchObject({

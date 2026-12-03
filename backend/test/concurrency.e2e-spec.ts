@@ -350,7 +350,7 @@ describe('Booking under concurrency (e2e)', () => {
       const orderId = `VTX${Date.now()}LATE`;
       const [p] = await db.query(
         `INSERT INTO payment ("orderId", provider, amount, status, "reservationIds", "responseCode")
-         VALUES ($1, 'VNPAY', 100000, 'REFUND_REQUIRED', $2, 'CONFIRMED:0/1') RETURNING id`,
+         VALUES ($1, 'VIETQR', 100000, 'REFUND_REQUIRED', $2, 'CONFIRMED:0/1') RETURNING id`,
         [orderId, String(r.id)],
       );
 

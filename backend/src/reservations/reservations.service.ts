@@ -27,8 +27,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * How long held seats are kept before the expiry worker releases them.
  * Long enough for a bank transfer to land: with VietQR the money can arrive
  * minutes after the buyer sends it, and a hold that expired first leaves an
- * order that has to be refunded by hand. VNPay's own payment window is 15
- * minutes too, so the two never disagree.
+ * order that has to be refunded by hand.
  */
 const HOLD_MS = 15 * 60 * 1000;
 

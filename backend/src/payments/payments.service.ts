@@ -26,8 +26,6 @@ import { Reservation } from '../reservations/entities/reservation.entity';
 import { Seat } from '../tickets/entities/seat.entity';
 import { Payment } from './entities/payment.entity';
 import { TicketGateway } from '../websocket/gateways/ticket.gateway';
-import { VnpayService } from './vnpay.service';
-import { MomoService } from './momo.service';
 import { MailService, RefundNoticeData } from '../mail/mail.service';
 import {
   Requester,
@@ -64,8 +62,6 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     private paymentRepository: Repository<Payment>,
 
     private ticketGateway: TicketGateway,
-    private vnpayService: VnpayService,
-    private momoService: MomoService,
     private mailService: MailService,
   ) {}
 
@@ -376,9 +372,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     );
 
     // Supersede any earlier PENDING payment covering the same reservations
-    // (e.g. user started VNPay then switched to MoMo). Only the newest payment
-    // stays live, so completing an abandoned gateway session can't double-charge:
-    // the stale payment is CANCELLED and the confirm handlers ignore it.
+    // (e.g. the buyer reopened checkout and got a new QR). Only the newest
+    // payment stays live; a transfer to the stale one is still honoured by
+    // settlePaid for whatever is on hold, and refunded for the rest.
     // Scoped by reservation-id overlap rather than by user — ownership of
     // those ids was already verified above, guest or not.
     const idSet = new Set(reservationIds);
@@ -404,52 +400,6 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     await this.paymentRepository.save(payment);
 
     return { totalAmount, count: reservations.length };
-  }
-
-  async createVnpayPaymentUrl(
-    reservationIds: number[],
-    requester: Requester,
-    ipAddr: string,
-  ) {
-    const orderId = `VTX${Date.now()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-    const { totalAmount, count } = await this.validateAndCreatePayment(
-      reservationIds,
-      requester,
-      'VNPAY',
-      orderId,
-    );
-
-    const paymentUrl = this.vnpayService.createPaymentUrl({
-      orderId,
-      amount: totalAmount,
-      orderInfo: `Thanhtoan${count}ve_${orderId}`,
-      ipAddr: ipAddr || '127.0.0.1',
-    });
-
-    return { paymentUrl, orderId };
-  }
-
-  async createMomoPaymentUrl(
-    reservationIds: number[],
-    requester: Requester,
-    requestType?: string,
-  ) {
-    const orderId = `VTX${Date.now()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-    const { totalAmount, count } = await this.validateAndCreatePayment(
-      reservationIds,
-      requester,
-      'MOMO',
-      orderId,
-    );
-
-    const { payUrl } = await this.momoService.createPayment({
-      orderId,
-      amount: totalAmount,
-      orderInfo: `Thanh toan ${count} ve su kien`,
-      requestType,
-    });
-
-    return { paymentUrl: payUrl, orderId };
   }
 
   // ── VietQR ────────────────────────────────────────────────────────────────
@@ -583,8 +533,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       return { success: true };
     }
 
-    // Accepted even for an order the buyer superseded (e.g. switched to
-    // VNPay): settlePaid books whatever is still on hold and flags a refund
+    // Accepted even for an order the buyer superseded (reopened checkout):
+    // settlePaid books whatever is still on hold and flags a refund
     // for the rest.
     await this.settlePaid(payment, {
       vnpTransactionNo: txId,
@@ -651,178 +601,6 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (!reservation || !ownsReservation(reservation, requester)) {
       throw new ForbiddenException('Đơn thanh toán không thuộc về bạn.');
     }
-  }
-
-  async handleMomoIpn(momoParams: Record<string, string>) {
-    const isValid = this.momoService.verifySignature(momoParams);
-    if (!isValid) {
-      return { resultCode: 97, message: 'Invalid signature' };
-    }
-
-    const payment = await this.paymentRepository.findOne({
-      where: { orderId: momoParams.orderId },
-      relations: ['user'],
-    });
-    if (!payment) {
-      return { resultCode: 1, message: 'Order not found' };
-    }
-    if (DONE.includes(payment.status)) {
-      return { resultCode: 0, message: 'Already processed' };
-    }
-
-    // Defense-in-depth: the amount MoMo confirms must match what we charged.
-    if (Number(momoParams.amount) !== Number(payment.amount)) {
-      return { resultCode: 21, message: 'Invalid amount' };
-    }
-
-    if (Number(momoParams.resultCode) === 0) {
-      await this.settlePaid(payment, {
-        vnpTransactionNo: momoParams.transId || '',
-        responseCode: String(momoParams.resultCode),
-      });
-    } else if (payment.status === 'PENDING') {
-      payment.vnpTransactionNo = momoParams.transId || '';
-      payment.responseCode = String(momoParams.resultCode);
-      payment.status = 'FAILED';
-      await this.paymentRepository.save(payment);
-    }
-
-    return { resultCode: 0, message: 'Confirm Success' };
-  }
-
-  async handleMomoReturn(momoParams: Record<string, string>) {
-    const isValid = this.momoService.verifySignature(momoParams);
-    if (!isValid) {
-      return { success: false, message: 'Chữ ký không hợp lệ.' };
-    }
-
-    const payment = await this.paymentRepository.findOne({
-      where: { orderId: momoParams.orderId },
-      relations: ['user'],
-    });
-    if (!payment) {
-      return { success: false, message: 'Không tìm thấy đơn thanh toán.' };
-    }
-
-    if (Number(momoParams.resultCode) !== 0) {
-      return {
-        success: false,
-        message: 'Thanh toán thất bại hoặc bị hủy.',
-        responseCode: String(momoParams.resultCode),
-      };
-    }
-    if (Number(momoParams.amount) !== Number(payment.amount)) {
-      return { success: false, message: 'Số tiền thanh toán không khớp.' };
-    }
-    // The IPN usually got here first; if not, the return settles it.
-    if (!DONE.includes(payment.status)) {
-      await this.settlePaid(payment, {
-        vnpTransactionNo: momoParams.transId || '',
-        responseCode: String(momoParams.resultCode),
-      });
-    }
-    return this.paidResult(payment);
-  }
-
-  async handleVnpayIpn(vnpParams: Record<string, string>) {
-    const result = this.vnpayService.verifyIpn(vnpParams);
-
-    if (!result.isValid) {
-      return { RspCode: '97', Message: 'Invalid signature' };
-    }
-
-    const payment = await this.paymentRepository.findOne({
-      where: { orderId: result.txnRef },
-      relations: ['user'],
-    });
-
-    if (!payment) {
-      return { RspCode: '01', Message: 'Order not found' };
-    }
-
-    if (DONE.includes(payment.status)) {
-      return { RspCode: '02', Message: 'Order already confirmed' };
-    }
-
-    // amount is a bigint column: Postgres hands it back as a string.
-    if (result.amount !== Number(payment.amount)) {
-      return { RspCode: '04', Message: 'Invalid amount' };
-    }
-
-    const fields: Partial<Payment> = {
-      vnpTransactionNo: result.transactionNo,
-      bankCode: result.bankCode,
-      bankTranNo: result.bankTranNo,
-      cardType: result.cardType,
-      payDate: result.payDate,
-      responseCode: result.responseCode,
-    };
-
-    if (result.responseCode === '00') {
-      await this.settlePaid(payment, fields);
-    } else if (payment.status === 'PENDING') {
-      Object.assign(payment, fields, { status: 'FAILED' });
-      await this.paymentRepository.save(payment);
-    }
-    return { RspCode: '00', Message: 'Confirm Success' };
-  }
-
-  async handleVnpayReturn(vnpParams: Record<string, string>) {
-    const result = this.vnpayService.verifyReturnUrl(vnpParams);
-
-    if (!result.isValid) {
-      return { success: false, message: 'Chữ ký không hợp lệ.' };
-    }
-
-    const orderId = vnpParams['vnp_TxnRef'];
-    const payment = await this.paymentRepository.findOne({
-      where: { orderId },
-      relations: ['user'],
-    });
-
-    if (!payment) {
-      return { success: false, message: 'Không tìm thấy đơn thanh toán.' };
-    }
-
-    if (result.responseCode !== '00') {
-      return {
-        success: false,
-        message: 'Thanh toán thất bại hoặc bị hủy.',
-        responseCode: result.responseCode,
-      };
-    }
-    const paid = parseInt(vnpParams['vnp_Amount'] || '0', 10) / 100;
-    if (paid !== Number(payment.amount)) {
-      return { success: false, message: 'Số tiền thanh toán không khớp.' };
-    }
-    // The IPN usually got here first; if not, the return settles it.
-    if (!DONE.includes(payment.status)) {
-      await this.settlePaid(payment, {
-        vnpTransactionNo: vnpParams['vnp_TransactionNo'] || '',
-        bankCode: vnpParams['vnp_BankCode'] || '',
-        responseCode: result.responseCode,
-      });
-    }
-    return this.paidResult(payment);
-  }
-
-  /** What the return page shows once the gateway says the buyer paid. */
-  private paidResult(payment: Payment) {
-    if (payment.status === 'REFUND_REQUIRED') {
-      return {
-        success: false,
-        status: payment.status,
-        message: PAID_TOO_LATE,
-        orderId: payment.orderId,
-      };
-    }
-    return {
-      success: true,
-      message: 'Thanh toán thành công!',
-      orderId: payment.orderId,
-      amount: payment.amount,
-      reservationIds: payment.reservationIds,
-    };
   }
 
   /**

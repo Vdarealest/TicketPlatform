@@ -668,17 +668,32 @@ describe('Vietix API (e2e)', () => {
         .set(auth())
         .send({ ids, guestToken: null })
         .expect(201);
-      const pay = await api()
-        .post('/payments/vnpay/create-url')
-        .set(auth())
-        .send({ reservationIds: ids, guestToken: null })
-        .expect(201);
-      expect(pay.body.paymentUrl).toContain('vnp_Amount=40000000');
-      await api()
-        .post('/payments/momo/create-url')
-        .set(auth())
-        .send({ reservationIds: ids, requestType: 'bogus', guestToken: null })
-        .expect(400);
+      const oldManual = process.env.VIETQR_MANUAL_CONFIRM;
+      process.env.VIETQR_MANUAL_CONFIRM = 'true';
+      try {
+        const pay = await api()
+          .post('/payments/vietqr/create')
+          .set(auth())
+          .send({ reservationIds: ids, guestToken: null })
+          .expect(201);
+        expect(pay.body.amount).toBe(400000);
+        expect(pay.body.qrUrl).toContain(`addInfo=${pay.body.orderId}`);
+        // The DTO refuses fields the frontend never sends.
+        await api()
+          .post('/payments/vietqr/create')
+          .set(auth())
+          .send({ reservationIds: ids, requestType: 'x', guestToken: null })
+          .expect(400);
+        // VNPay and MoMo are gone.
+        await api()
+          .post('/payments/vnpay/create-url')
+          .set(auth())
+          .send({ reservationIds: ids, guestToken: null })
+          .expect(404);
+      } finally {
+        if (oldManual === undefined) delete process.env.VIETQR_MANUAL_CONFIRM;
+        else process.env.VIETQR_MANUAL_CONFIRM = oldManual;
+      }
       await api()
         .post('/reservations/bulk/cancel')
         .set(auth())

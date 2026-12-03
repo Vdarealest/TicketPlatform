@@ -12,7 +12,7 @@ Vietix is built as a full-stack application with a separate frontend and backend
 * **Real-time:** Socket.IO
 * **Queue:** Redis + BullMQ
 * **Authentication:** JWT + Google OAuth
-* **Payment:** VNPay, MoMo, VietQR
+* **Payment:** VietQR bank transfer (SePay webhook)
 
 The frontend communicates with the backend through REST APIs and receives real-time seat availability updates through WebSocket.
 
@@ -79,11 +79,10 @@ The frontend and backend are maintained as two independent applications within t
 
 ### Payment
 
-* VNPay integration
-* MoMo integration
-* VietQR bank transfers, confirmed automatically through a SePay webhook
-* Server-side transaction verification for VNPay
-* Payment result handling
+* VietQR bank transfers: the QR carries the amount and the order id as the transfer note
+* Confirmed automatically when SePay reports the transfer (webhook authenticated by API key)
+* Paid too late or paid twice: the order is flagged for a refund and the buyer gets a one-time link to give a bank account
+* Test mode (`VIETQR_MANUAL_CONFIRM=true`): the buyer confirms with a button, for local development only
 
 ### Other Features
 
@@ -103,7 +102,7 @@ The frontend and backend are maintained as two independent applications within t
 * **Real-time communication:** Socket.IO broadcasts seat availability changes to connected clients.
 * **Authentication:** JWT and Google OAuth provide secure user authentication.
 * **Authorization:** Admin routes are protected using JWT authentication and role-based access control.
-* **Payment verification:** VNPay transactions are verified on the server side.
+* **Payment verification:** an order is confirmed only by the SePay webhook (API key, amount, order id in the transfer note); repeated deliveries are handled once.
 * **Testing:** Backend includes unit tests and end-to-end tests using Jest.
 
 ## Backend Structure
@@ -178,8 +177,10 @@ npm install
 
 Create `backend/.env` from the template. It already matches the Docker
 services; the only value you must fill in is `JWT_SECRET`. The rest
-(Google, Cloudinary, email, VNPay, MoMo, VietQR) is optional and documented
-in [`backend/.env.example`](backend/.env.example).
+(Google, Cloudinary, email) is optional. VietQR is the only payment
+method: set `SEPAY_API_KEY` (or `VIETQR_MANUAL_CONFIRM=true` locally) or
+checkout cannot take payment. Every variable is documented in
+[`backend/.env.example`](backend/.env.example).
 
 ```bash
 cp .env.example .env
@@ -278,8 +279,8 @@ Backend tests are implemented using Jest.
 ### Unit Tests
 
 No database needed. They cover seat holds (locking, stock, rollback), sale
-status, reservation ownership, VNPay signing/verification, payment callbacks
-(signature, amount, idempotency), the VietQR flag and the auth/OTP flows.
+status, reservation ownership, the SePay webhook
+(API key, amount, idempotency, late and double payments), the VietQR flag and the auth/OTP flows.
 
 ```bash
 cd backend
@@ -336,7 +337,7 @@ npm run test:e2e
 
 ### Time Zone
 
-Event times and VNPay parameters are normalized to `Asia/Ho_Chi_Minh` regardless of the server's system time zone.
+Event times are normalized to `Asia/Ho_Chi_Minh` regardless of the server's system time zone.
 
 ### Seat Reservation
 

@@ -9,7 +9,7 @@ const VI_UI_WORDS = ['Đang tải', 'Quay lại', 'Thanh toán', 'Chọn ghế',
 test.describe('English mode', () => {
   test.beforeEach(async ({ page }) => setLanguage(page, 'en'));
 
-  for (const path of ['/forgot-password', '/checkout/vnpay-return', '/checkout/momo-return', '/checkout/bulk']) {
+  for (const path of ['/forgot-password', '/checkout/bulk']) {
     test(`${path} has no Vietnamese UI text or unfilled placeholders`, async ({ page }) => {
       const errors = trackErrors(page);
       await page.goto(path);

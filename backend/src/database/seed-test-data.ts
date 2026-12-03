@@ -232,7 +232,7 @@ async function seedRefunds(eventId: number, users: number[]): Promise<string> {
   const lost = await hold('EXPIRED', { userId: user2 }, 120);
   await pay(
     'PART0001',
-    'MOMO',
+    'VIETQR',
     [kept, lost],
     'REFUND_REQUIRED',
     'CONFIRMED:1/2',
@@ -240,12 +240,12 @@ async function seedRefunds(eventId: number, users: number[]): Promise<string> {
     100,
   );
 
-  // 3. Paid twice: VietQR booked it, the earlier MoMo session paid too.
+  // 3. Paid twice: the buyer reopened checkout and paid both QR codes.
   const twice = await hold('CONFIRMED', { guestEmail: guest }, 90);
   await pay('TWICE001', 'VIETQR', [twice], 'SUCCESS', '00', null, 80);
   await pay(
     'TWICE002',
-    'MOMO',
+    'VIETQR',
     [twice],
     'REFUND_REQUIRED',
     'CONFIRMED:0/1',
@@ -274,7 +274,7 @@ async function seedRefunds(eventId: number, users: number[]): Promise<string> {
   const done = await hold('EXPIRED', { userId: user1 }, 60 * 24 * 2);
   await pay(
     'DONE0001',
-    'VNPAY',
+    'VIETQR',
     [done],
     'REFUNDED',
     'CONFIRMED:0/1',

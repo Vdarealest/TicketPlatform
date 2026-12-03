@@ -32,15 +32,9 @@ interface ReservationItem {
 }
 
 type PayState = 'idle' | 'loading' | 'success' | 'error';
-type PayMethod = 'vnpay' | 'momo' | 'vietqr';
-type MomoMethod = 'captureWallet' | 'payWithATM';
 interface QrData { qrUrl: string; orderId: string; amount: number; bankId: string; accountNo: string; accountName: string; }
 
 const formatMMSS = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-
-// MoMo is hidden from checkout for now. The backend routes, the return page and
-// all the wiring stay in place — flip this to true to bring the option back.
-const SHOW_MOMO = false;
 
 function BulkCheckoutContent() {
   const { t, lang } = useTranslation();
@@ -54,12 +48,11 @@ function BulkCheckoutContent() {
   const [remaining, setRemaining] = useState<number | null>(null);
   const [payState, setPayState] = useState<PayState>('idle');
   const [payError, setPayError] = useState<string | null>(null);
-  const [payMethod, setPayMethod] = useState<PayMethod>('vnpay');
-  const [momoMethod, setMomoMethod] = useState<MomoMethod>('captureWallet');
   const [qr, setQr] = useState<QrData | null>(null);
   const [confirming, setConfirming] = useState(false);
-  // Hidden until the server says it's on — it refuses VietQR otherwise.
-  const [vietqrEnabled, setVietqrEnabled] = useState(false);
+  // VietQR is the only way to pay. null until the server answers; false
+  // when it has neither the SePay webhook nor test mode turned on.
+  const [vietqrEnabled, setVietqrEnabled] = useState<boolean | null>(null);
   // Test mode: the buyer confirms with a button. Otherwise the bank webhook
   // confirms and this page polls for the result.
   const [vietqrManual, setVietqrManual] = useState(false);
@@ -129,30 +122,13 @@ function BulkCheckoutContent() {
     setPayState('loading');
     setPayError(null);
     try {
-      // VietQR: no redirect — fetch the QR and show it inline.
-      if (payMethod === 'vietqr') {
-        const res = await api.post('/payments/vietqr/create', { reservationIds: ids, guestToken });
-        setQr(res.data);
-        setPayState('idle');
-        return;
-      }
-
-      const endpoint = payMethod === 'momo'
-        ? '/payments/momo/create-url'
-        : '/payments/vnpay/create-url';
-      const payload = payMethod === 'momo'
-        ? { reservationIds: ids, requestType: momoMethod, guestToken }
-        : { reservationIds: ids, guestToken };
-      const res = await api.post(endpoint, payload);
-      const { paymentUrl } = res.data;
-      if (paymentUrl) {
-        window.location.href = paymentUrl;
-      } else {
-        throw new Error(t.co_no_pay_url);
-      }
+      // No redirect: fetch the QR and show it on this page.
+      const res = await api.post('/payments/vietqr/create', { reservationIds: ids, guestToken });
+      setQr(res.data);
+      setPayState('idle');
     } catch (err) {
       setPayState('error');
-      setPayError(apiErrorMessage(err, t.co_pay_link_failed));
+      setPayError(apiErrorMessage(err, t.co_qr_failed));
     }
   };
 
@@ -202,16 +178,6 @@ function BulkCheckoutContent() {
 
   // Shown as an 88px thumbnail; 200px stays sharp on 2x screens.
   const bannerSrc = cdnImage(event.bannerUrl, 200);
-
-  const payMethods: { key: PayMethod; label: string; desc?: string; logoBg: string; logoText: string }[] = [
-    { key: 'vnpay', label: 'VNPay', desc: 'ATM, Visa', logoBg: '#0a5cb8', logoText: 'VN' },
-    ...(SHOW_MOMO
-      ? [{ key: 'momo' as PayMethod, label: 'MoMo', desc: t.co_momo_wallet, logoBg: '#a50064', logoText: 'M' }]
-      : []),
-    ...(vietqrEnabled
-      ? [{ key: 'vietqr' as PayMethod, label: 'VietQR', logoBg: '#0a8a5f', logoText: 'QR' }]
-      : []),
-  ];
 
   return (
     <main className="tsp-root">
@@ -317,7 +283,7 @@ function BulkCheckoutContent() {
                 </p>
               )}
 
-              {/* VietQR: mã QR hiện ngay, xác nhận thủ công (luồng test nhanh) */}
+              {/* VietQR: the QR shows on this page; the bank webhook (or, in test mode, the buyer) confirms */}
               {qr ? (
                 <div style={{ marginTop: 18, textAlign: 'center' }}>
                   <p style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)', margin: '0 0 12px' }}>
@@ -357,7 +323,7 @@ function BulkCheckoutContent() {
                     disabled={confirming}
                     style={{ marginTop: 10, background: 'none', border: 'none', color: 'var(--text-tertiary)', fontSize: 13, cursor: 'pointer', textDecoration: 'underline' }}
                   >
-                    {t.co_other_method}
+                    {t.co_qr_back}
                   </button>
                   <p className="tsp-summary__note" style={{ marginTop: 10 }}>
                     {vietqrManual ? t.co_test_mode_note : t.co_keep_note}
@@ -365,116 +331,46 @@ function BulkCheckoutContent() {
                 </div>
               ) : (
               <>
-              {/* Chọn phương thức thanh toán */}
               <p style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)', margin: '18px 0 10px' }}>
                 {t.co_payment_method}
               </p>
-              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${payMethods.length}, 1fr)`, gap: 10 }}>
-                {payMethods.map((m) => {
-                  const active = payMethod === m.key;
-                  return (
-                    <button
-                      key={m.key}
-                      type="button"
-                      onClick={() => setPayMethod(m.key)}
-                      disabled={payState === 'loading'}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 10,
-                        padding: '12px 14px', borderRadius: 12, cursor: 'pointer',
-                        border: active ? '2px solid var(--text-primary)' : '1.5px solid var(--border-input)',
-                        background: active ? '#fafafa' : '#fff',
-                        textAlign: 'left', transition: 'border-color 0.15s, background 0.15s',
-                      }}
-                    >
-                      <span style={{
-                        width: 36, height: 36, borderRadius: 9, flexShrink: 0,
-                        background: m.logoBg, color: '#fff', fontWeight: 800, fontSize: 14,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      }}>
-                        {m.logoText}
-                      </span>
-                      <span style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>{m.label}</span>
-                        <span style={{ fontSize: 11.5, color: 'var(--text-quaternary)' }}>{m.desc}</span>
-                      </span>
-                      {active && (
-                        <svg width="16" height="16" fill="none" stroke="#111" strokeWidth="2.5" viewBox="0 0 24 24" style={{ marginLeft: 'auto', flexShrink: 0 }}>
-                          <path d="M5 13l4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      )}
-                    </button>
-                  );
-                })}
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: 10,
+                padding: '12px 14px', borderRadius: 12,
+                border: '1.5px solid var(--border-input)', background: 'var(--surface-primary)',
+              }}>
+                <span style={{
+                  width: 36, height: 36, borderRadius: 9, flexShrink: 0,
+                  background: '#0a8a5f', color: '#fff', fontWeight: 800, fontSize: 14,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                }}>
+                  QR
+                </span>
+                <span style={{ display: 'flex', flexDirection: 'column' }}>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>VietQR</span>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-quaternary)' }}>{t.co_vietqr_desc}</span>
+                </span>
               </div>
 
-              {/* Lựa chọn con cho MoMo: ví QR hay thẻ ATM */}
-              {payMethod === 'momo' && (
-                <div style={{
-                  marginTop: 10, padding: '12px 14px', borderRadius: 12,
-                  background: '#fdf2f8', border: '1px solid #fbcfe8',
-                }}>
-                  <p style={{ fontSize: 12, fontWeight: 700, color: '#9d174d', margin: '0 0 8px' }}>
-                    {t.co_momo_how}
-                  </p>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                    {([
-                      { key: 'captureWallet' as const, label: t.co_momo_wallet, desc: t.co_momo_scan_app },
-                      { key: 'payWithATM' as const, label: t.co_atm_card, desc: t.co_via_momo },
-                    ]).map((mm) => {
-                      const active = momoMethod === mm.key;
-                      return (
-                        <button
-                          key={mm.key}
-                          type="button"
-                          onClick={() => setMomoMethod(mm.key)}
-                          disabled={payState === 'loading'}
-                          style={{
-                            display: 'flex', flexDirection: 'column', alignItems: 'flex-start',
-                            padding: '9px 11px', borderRadius: 9, cursor: 'pointer',
-                            border: active ? '2px solid #a50064' : '1.5px solid #f5d0e3',
-                            background: active ? '#fff' : 'transparent',
-                            textAlign: 'left', transition: 'border-color 0.15s, background 0.15s',
-                          }}
-                        >
-                          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{mm.label}</span>
-                          <span style={{ fontSize: 11, color: 'var(--text-quaternary)' }}>{mm.desc}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+              {vietqrEnabled === false && (
+                <div className="tsp-alert tsp-alert--error" style={{ marginTop: 14 }}>{t.co_pay_unavailable}</div>
               )}
-
               {payError && <div className="tsp-alert tsp-alert--error" style={{ marginTop: 14 }}>{payError}</div>}
 
-              {(() => {
-                const label = payMethod === 'momo' ? 'MoMo' : payMethod === 'vietqr' ? 'VietQR' : 'VNPay';
-                const bg = payMethod === 'momo' ? '#a50064' : payMethod === 'vietqr' ? '#0a8a5f' : '#0a5cb8';
-                return (
-                  <button
-                    type="button"
-                    onClick={handlePay}
-                    disabled={payState === 'loading'}
-                    className="tsp-reserve-btn"
-                    style={{ background: bg, marginTop: 16 }}
-                  >
-                    {payState === 'loading'
-                      ? <><span className="tsp-btn-spinner" /> {t.co_processing}</>
-                      : payMethod === 'vietqr'
-                        ? fmt(t.co_create_vietqr, { amount: formatCurrencyVND(totalPrice) })
-                        : fmt(t.co_pay_via, { method: label, amount: formatCurrencyVND(totalPrice) })}
-                  </button>
-                );
-              })()}
+              <button
+                type="button"
+                onClick={handlePay}
+                disabled={payState === 'loading' || !vietqrEnabled}
+                className="tsp-reserve-btn"
+                style={{ background: '#0a8a5f', marginTop: 16 }}
+              >
+                {payState === 'loading'
+                  ? <><span className="tsp-btn-spinner" /> {t.co_processing}</>
+                  : fmt(t.co_create_vietqr, { amount: formatCurrencyVND(totalPrice) })}
+              </button>
 
               <p className="tsp-summary__note">
-                {payMethod === 'momo'
-                  ? (momoMethod === 'payWithATM'
-                      ? t.co_note_momo_atm
-                      : t.co_note_momo_wallet)
-                  : payMethod === 'vietqr'
-                    ? (vietqrManual ? t.co_note_vietqr : t.co_note_vietqr_live)
-                    : t.co_note_vnpay}
+                {vietqrManual ? t.co_note_vietqr : t.co_note_vietqr_live}
               </p>
               </>
               )}

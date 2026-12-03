@@ -21,6 +21,7 @@ interface ConfirmationEmailData {
   tickets: TicketInfo[];
 }
 
+// VNPay and MoMo are no longer offered; their labels stay for older orders.
 const PROVIDER_LABEL: Record<string, string> = {
   VNPAY: 'VNPay',
   MOMO: 'MoMo',
