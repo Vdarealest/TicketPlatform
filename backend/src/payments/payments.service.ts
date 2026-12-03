@@ -4,12 +4,14 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  OnModuleDestroy,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
 import { signaturesMatch } from './signature.util';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
+import { Repository, In, LessThan } from 'typeorm';
 import * as crypto from 'crypto';
 
 import { Reservation } from '../reservations/entities/reservation.entity';
@@ -28,6 +30,9 @@ import {
 const DONE = ['SUCCESS', 'REFUND_REQUIRED', 'PROCESSING'];
 /** Payment states a "paid" message may settle (see settlePaid). */
 const CLAIMABLE = ['PENDING', 'CANCELLED', 'FAILED'];
+/** A payment PROCESSING this long was left behind by a stopped server. */
+const STUCK_MS = 5 * 60_000;
+const RECOVER_EVERY_MS = 2 * 60_000;
 const PAID_TOO_LATE =
   'Đã nhận thanh toán nhưng vé không còn được giữ cho bạn (hết thời gian giữ vé). Vietix sẽ hoàn tiền, vui lòng liên hệ nếu cần hỗ trợ.';
 
@@ -36,8 +41,9 @@ const str = (v: unknown): string =>
   typeof v === 'string' || typeof v === 'number' ? String(v) : '';
 
 @Injectable()
-export class PaymentsService {
+export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PaymentsService.name);
+  private recovery?: NodeJS.Timeout;
 
   constructor(
     @InjectRepository(Reservation)
@@ -54,6 +60,68 @@ export class PaymentsService {
     private momoService: MomoService,
     private mailService: MailService,
   ) {}
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    this.recovery = setInterval(
+      () => void this.recoverStuck(),
+      RECOVER_EVERY_MS,
+    );
+    this.recovery.unref();
+    void this.recoverStuck();
+  }
+
+  onModuleDestroy() {
+    if (this.recovery) clearInterval(this.recovery);
+  }
+
+  /**
+   * Finishes payments a stopped server left in PROCESSING: the gateway said
+   * they were paid, but the seats were only partly booked or the final
+   * status never written. The money is in, so whatever is still held is
+   * booked; if anything is not CONFIRMED in the end, a refund is flagged.
+   */
+  async recoverStuck(): Promise<number> {
+    try {
+      const stuck = await this.paymentRepository.find({
+        where: {
+          status: 'PROCESSING',
+          updatedAt: LessThan(new Date(Date.now() - STUCK_MS)),
+        },
+        relations: ['user'],
+        take: 50,
+      });
+      for (const payment of stuck) {
+        await this.confirmReservations(
+          payment.reservationIds,
+          payment.user?.id,
+          payment,
+        );
+        const ids = payment.reservationIds.map(Number);
+        const rows = await this.reservationRepository.find({
+          where: { id: In(ids) },
+        });
+        const confirmed = rows.filter((r) => r.status === 'CONFIRMED').length;
+        const done = confirmed === ids.length;
+        await this.paymentRepository.update(
+          { id: payment.id, status: 'PROCESSING' },
+          done
+            ? { status: 'SUCCESS' }
+            : {
+                status: 'REFUND_REQUIRED',
+                responseCode: `CONFIRMED:${confirmed}/${ids.length}`,
+              },
+        );
+        this.logger.warn(
+          `Recovered ${payment.provider} ${payment.orderId} stuck in PROCESSING: ${done ? 'SUCCESS' : 'REFUND_REQUIRED'}`,
+        );
+      }
+      return stuck.length;
+    } catch (err) {
+      this.logger.error('Recovering stuck payments failed', err as Error);
+      return 0;
+    }
+  }
 
   private generateConfirmationCode(): string {
     const rand = crypto.randomBytes(4).toString('hex').toUpperCase();

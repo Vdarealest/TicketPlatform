@@ -4,6 +4,7 @@ import {
   Column,
   ManyToOne,
   CreateDateColumn,
+  UpdateDateColumn,
 } from 'typeorm';
 
 import { User } from '../../users/entities/user.entity';
@@ -53,4 +54,11 @@ export class Payment {
 
   @CreateDateColumn()
   createdAt: Date;
+
+  /**
+   * Last change. A payment left in PROCESSING (the server stopped while
+   * settling it) is recovered once this is a few minutes old.
+   */
+  @UpdateDateColumn()
+  updatedAt: Date;
 }

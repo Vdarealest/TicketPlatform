@@ -747,4 +747,41 @@ describe('PaymentsService', () => {
       expect(res.message).toContain('hoàn tiền');
     });
   });
+  describe('payments a stopped server left in PROCESSING', () => {
+    it('books what is still held and marks it SUCCESS', async () => {
+      const { service, paymentRepo, reservationRepo } = setup();
+      paymentRepo.find.mockResolvedValue([
+        pendingPayment({ id: 9, status: 'PROCESSING', reservationIds: [1] }),
+      ]);
+      const r = holdReservation(1);
+      reservationRepo.findOne.mockResolvedValue(r);
+      reservationRepo.find.mockImplementation(async () => [r]);
+
+      expect(await service.recoverStuck()).toBe(1);
+      expect(r.status).toBe('CONFIRMED');
+      expect(paymentRepo.update).toHaveBeenLastCalledWith(
+        { id: 9, status: 'PROCESSING' },
+        { status: 'SUCCESS' },
+      );
+    });
+
+    it('flags a refund when a ticket was lost meanwhile', async () => {
+      const { service, paymentRepo, reservationRepo } = setup();
+      paymentRepo.find.mockResolvedValue([
+        pendingPayment({ id: 9, status: 'PROCESSING', reservationIds: [1, 2] }),
+      ]);
+      const ok = holdReservation(1, { status: 'CONFIRMED' });
+      const lost = holdReservation(2, { status: 'EXPIRED' });
+      reservationRepo.findOne.mockImplementation(
+        async ({ where }) => ({ 1: ok, 2: lost })[where.id],
+      );
+      reservationRepo.find.mockResolvedValue([ok, lost]);
+
+      await service.recoverStuck();
+      expect(paymentRepo.update).toHaveBeenLastCalledWith(
+        { id: 9, status: 'PROCESSING' },
+        { status: 'REFUND_REQUIRED', responseCode: 'CONFIRMED:1/2' },
+      );
+    });
+  });
 });
