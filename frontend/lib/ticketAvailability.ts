@@ -37,6 +37,15 @@ export interface TicketAvailability {
  * @param mappedTicketIds tiers that own at least one section of the seat
  *   map, or null when the event has no drawn map (plain seat grid).
  */
+/** Whether any ticket of the event can still be bought: false when all are sold or none released. */
+export function hasTicketsLeft(ev: EventDetail): boolean {
+  const mapped = mappedTicketIds(ev);
+  return (ev.tickets ?? []).some((tk) => {
+    const a = ticketAvailability(tk, mapped);
+    return a.released && a.available > 0;
+  });
+}
+
 export function ticketAvailability(
   ticket: Ticket,
   mappedTicketIds: Set<number> | null,

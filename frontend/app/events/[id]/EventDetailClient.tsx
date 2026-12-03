@@ -8,7 +8,7 @@ import api from '@/lib/api';
 import { useTranslation, translateCategory, fmt } from '@/lib/i18n';
 import { formatCurrencyVND, displayTierName } from '@/lib/format';
 import { ticketColorMap } from '@/lib/seatColors';
-import { ticketAvailability, mappedTicketIds, layoutSections } from '@/lib/ticketAvailability';
+import { ticketAvailability, mappedTicketIds, layoutSections, hasTicketsLeft } from '@/lib/ticketAvailability';
 import { cdnImage, cdnSrcSet, BLUR_BACKDROP_WIDTH } from '@/lib/image';
 import { upcomingLabel, effectiveSaleStatus } from '@/lib/eventStatus';
 import type { EventDetail, EventSummary, SeatLayout } from '@/lib/types';
@@ -233,6 +233,19 @@ function SaleAction({ event, price }: { event: EventDetail; price: string | null
       {button}
     </div>
   );
+
+  if (status === 'ON_SALE' && !hasTicketsLeft(event)) {
+    return (
+      <>
+        {row(
+          <button className="edp-stage__cta edp-stage__cta--off" disabled>
+            {t.edp_sold_out}
+          </button>,
+        )}
+        <p className="edp-stage__note">{t.edp_sold_out_note}</p>
+      </>
+    );
+  }
 
   if (status === 'ON_SALE') {
     return (
@@ -613,7 +626,8 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
 
   const tickets: EventDetail['tickets'] = event.tickets || [];
   const when = eventWhen(event.startTime, event.endTime, lang);
-  const onSale = effectiveSaleStatus(event) === 'ON_SALE';
+  // On sale with something left: sold out reads like closed (no buy buttons).
+  const onSale = effectiveSaleStatus(event) === 'ON_SALE' && hasTicketsLeft(event);
   const venueName = event.venue?.name?.trim();
   // What the map searches for: the street address when the venue has one,
   // else its name plus the city (just "Hà Nội" would show the whole city).
