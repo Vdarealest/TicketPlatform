@@ -50,7 +50,7 @@ function TierColor({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
-const CATEGORIES = ['Âm nhạc', 'Thể thao', 'Sân khấu', 'Hội thảo', 'Triển lãm', 'Ẩm thực', 'Khác'];
+const CATEGORIES = ['Âm nhạc', 'Lễ hội', 'Thể thao', 'Sân khấu', 'Hội thảo', 'Triển lãm', 'Ẩm thực', 'Khác'];
 
 const EMPTY_FORM = {
   title: '', description: '', location: '', category: 'Âm nhạc', bannerUrl: '',

@@ -1496,6 +1496,7 @@ export type TranslationKey = keyof typeof translations['vi'];
 // so they can be mapped to English for display without touching the data.
 const CATEGORY_EN: Record<string, string> = {
   'Âm nhạc': 'Music',
+  'Lễ hội': 'Festival',
   'Thể thao': 'Sports',
   'Sân khấu': 'Theater',
   'Hội thảo': 'Conference',
