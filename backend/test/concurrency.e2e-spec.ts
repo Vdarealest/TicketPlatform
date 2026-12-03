@@ -320,12 +320,18 @@ describe('Booking under concurrency (e2e)', () => {
       const seats = await addSeats(ticketId, 6);
       await holdSeats(ticketId, [seats[0], seats[1]], 0); // 4 left
 
-      // Same total, as the form now sends it: nothing is removed.
+      // A seated tier's size is its seats: re-pricing keeps them all, and
+      // a typed quantity is refused rather than drifting from the seats.
       await api()
         .put(`/admin/tickets/${ticketId}`)
         .set(admin)
-        .send({ quantity: 6, price: 120000 })
+        .send({ price: 120000 })
         .expect(200);
+      await api()
+        .put(`/admin/tickets/${ticketId}`)
+        .set(admin)
+        .send({ quantity: 6 })
+        .expect(400);
       const [{ n }] = await db.query(
         `SELECT count(*) AS n FROM seat WHERE "ticketId" = $1`,
         [ticketId],

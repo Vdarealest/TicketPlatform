@@ -19,6 +19,20 @@ import { Payment } from '../payments/entities/payment.entity';
 import { bankName, refundDue, refundQrUrl } from '../payments/refunds';
 import type { LayoutSection, SeatLayout } from '../venues/seat-layout';
 
+export type SeatMapMode = 'GRID' | 'VENUE' | 'COPY' | 'DRAW';
+
+/** Block colours of a grid map, as the seat designer's palette. */
+const ZONE_COLORS = [
+  '#f43f5e',
+  '#f59e0b',
+  '#a855f7',
+  '#3b82f6',
+  '#10b981',
+  '#f97316',
+  '#06b6d4',
+  '#ec4899',
+];
+
 @Injectable()
 export class AdminService {
   constructor(
@@ -154,12 +168,17 @@ export class AdminService {
       order: { startTime: 'DESC' },
     });
     // The edit form opens from this list, and edits each tier's total.
-    const taken = await this.takenByTicket(
-      events.flatMap((e) => e.tickets.map((t) => t.id)),
-    );
+    const ids = events.flatMap((e) => e.tickets.map((t) => t.id));
+    const taken = await this.takenByTicket(ids);
+    // The list flags events with a seated tier that has no seats yet.
+    const seats = await this.seatCounts(this.seatsRepo.manager, ids);
     return events.map((e) => ({
       ...e,
-      tickets: e.tickets.map((t) => ({ ...t, taken: taken.get(t.id) ?? 0 })),
+      tickets: e.tickets.map((t) => ({
+        ...t,
+        taken: taken.get(t.id) ?? 0,
+        seatCount: seats.get(t.id) ?? 0,
+      })),
     }));
   }
 
@@ -175,6 +194,7 @@ export class AdminService {
       tickets: event.tickets.map((t) => ({
         ...t,
         taken: taken.get(t.id) ?? 0,
+        seatCount: t.seats?.length ?? 0,
       })),
     };
   }
@@ -196,6 +216,37 @@ export class AdminService {
     return new Map(rows.map((r) => [Number(r.ticketId), Number(r.n)]));
   }
 
+  /** Seats of each tier, by ticket id. */
+  private async seatCounts(m: EntityManager, ticketIds: number[]) {
+    if (!ticketIds.length) return new Map<number, number>();
+    const rows = await m
+      .createQueryBuilder(Seat, 's')
+      .select('s.ticketId', 'ticketId')
+      .addSelect('COUNT(*)', 'n')
+      .where('s.ticketId IN (:...ids)', { ids: ticketIds })
+      .groupBy('s.ticketId')
+      .getRawMany<{ ticketId: number; n: string }>();
+    return new Map(rows.map((r) => [Number(r.ticketId), Number(r.n)]));
+  }
+
+  /**
+   * Seated tiers of the event with no seats yet. Buyers could not pick a
+   * seat of theirs, so the event cannot go on sale until they have some.
+   */
+  private async tiersWithoutSeats(eventId: number) {
+    const rows = await this.ticketsRepo
+      .createQueryBuilder('t')
+      .leftJoin('t.seats', 's')
+      .select('t.type', 'type')
+      .where('t.eventId = :eventId', { eventId })
+      .andWhere("t.seating <> 'GENERAL'")
+      .groupBy('t.id')
+      .having('COUNT(s.id) = 0')
+      .orderBy('t.id')
+      .getRawMany<{ type: string }>();
+    return rows.map((r) => r.type);
+  }
+
   /**
    * Deleting a tier or event deletes its reservations, so it is refused while
    * anyone holds or has paid for one of its tickets: those buyers' tickets
@@ -215,6 +266,20 @@ export class AdminService {
     }
   }
 
+  /**
+   * Creates an event and its tiers. A standing tier's quantity is what the
+   * admin types; a seated tier has as many tickets as it has seats, and
+   * how those seats come about is `seatMap`:
+   * - GRID: no drawing. Each seated tier is a block of `rows` x
+   *   `seatsPerRow` under the stage, and its seats are made at once.
+   * - VENUE: the venue's map is copied onto the event; the admin gives
+   *   each block a tier in the seat designer.
+   * - COPY / DRAW: the admin copies another event's map, or draws one, in
+   *   the seat designer.
+   * Until every seated tier has seats the event cannot go on sale, so with
+   * the last three it is saved as a draft (`needsSeats` tells the page to
+   * open the designer).
+   */
   async createEvent(data: {
     title: string;
     description: string;
@@ -230,67 +295,148 @@ export class AdminService {
     featuredOrder?: number;
     status?: 'DRAFT' | 'UPCOMING' | 'ON_SALE';
     saleOpenAt?: string | null;
+    seatMap?: SeatMapMode;
     tickets?: {
       type: string;
       price: number;
       quantity: number;
       seating?: 'SEATED' | 'GENERAL';
+      description?: string;
+      color?: string;
+      rows?: number;
+      seatsPerRow?: number;
     }[];
   }) {
-    const event = this.eventsRepo.create({
-      title: data.title,
-      description: data.description,
-      location: data.location,
-      category: data.category?.trim() || 'Khác',
-      bannerUrl: data.bannerUrl,
-      venueId: data.venueId || null,
-      bannerFocusX: data.bannerFocusX ?? 50,
-      bannerFocusY: data.bannerFocusY ?? 50,
-      startTime: this.parseDate(data.startTime, 'Thời gian bắt đầu'),
-      endTime: this.parseDate(data.endTime, 'Thời gian kết thúc'),
-      featured: data.featured ?? false,
-      featuredOrder: data.featuredOrder ?? 0,
-      status: data.status ?? 'ON_SALE',
-      saleOpenAt: data.saleOpenAt ? new Date(data.saleOpenAt) : null,
+    const tiers = data.tickets ?? [];
+    const isSeated = (t: { seating?: string }) => t.seating !== 'GENERAL';
+    const seatedCount = tiers.filter(isSeated).length;
+    const mode: SeatMapMode = data.seatMap ?? 'GRID';
+
+    // A grid needs its size; an old client sending only a quantity gets a
+    // grid close to that many seats.
+    const grid = tiers.map((t) => {
+      if (!isSeated(t) || mode !== 'GRID') return null;
+      const perRow =
+        t.seatsPerRow ??
+        Math.min(Math.max(Math.ceil(Math.sqrt((t.quantity || 0) * 2)), 1), 16);
+      const rows = t.rows ?? Math.ceil((t.quantity || 0) / perRow);
+      if (!(rows >= 1 && rows <= 100 && perRow >= 1 && perRow <= 60)) {
+        throw new BadRequestException(
+          `Hạng vé "${t.type}": nhập số hàng (1–100) và số ghế mỗi hàng (1–60).`,
+        );
+      }
+      return { rows, seatsPerRow: perRow };
     });
-    const savedEvent = await this.eventsRepo.save(event);
 
-    if (data.tickets?.length) {
-      // If the chosen venue already has a drawn layout, seats must come from it
-      // via "Tạo ghế" in the designer. Generating a plain grid here would leave
-      // labels (16 per row) that disagree with the drawing, and the seat map
-      // reads its numbers straight off those labels.
-      let usesLayout = false;
-      if (savedEvent.venueId) {
-        const venue = await this.venuesRepo.findOne({
-          where: { id: savedEvent.venueId },
-        });
-        usesLayout = !!venue?.layout?.sections?.length;
+    let venueLayout: SeatLayout | null = null;
+    if (seatedCount && mode === 'VENUE') {
+      const venue = data.venueId
+        ? await this.venuesRepo.findOne({ where: { id: data.venueId } })
+        : null;
+      if (!venue?.layout?.sections?.length) {
+        throw new BadRequestException(
+          'Địa điểm này chưa có sơ đồ ghế. Hãy chọn cách xếp ghế khác.',
+        );
       }
-
-      let rowOffset = 0;
-      for (const t of data.tickets) {
-        const ticket = this.ticketsRepo.create({
-          type: t.type,
-          price: t.price,
-          quantity: t.quantity,
-          seating: t.seating === 'GENERAL' ? 'GENERAL' : 'SEATED',
-          event: savedEvent,
-        });
-        const savedTicket = await this.ticketsRepo.save(ticket);
-        // GA tickets track availability purely through ticket.quantity — no
-        // Seat rows, so there's nothing to generate.
-        if (!usesLayout && savedTicket.seating !== 'GENERAL') {
-          const rowsGenerated = await this.generateSeats(
-            savedTicket,
-            rowOffset,
-          );
-          rowOffset += rowsGenerated;
-        }
-      }
+      venueLayout = venue.layout;
     }
+    const needsSeats = seatedCount > 0 && mode !== 'GRID';
 
-    return this.getEvent(savedEvent.id);
+    const id = await this.eventsRepo.manager.transaction(async (m) => {
+      const saved = await m.save(
+        m.create(Event, {
+          title: data.title,
+          description: data.description,
+          location: data.location,
+          category: data.category?.trim() || 'Khác',
+          bannerUrl: data.bannerUrl,
+          venueId: data.venueId || null,
+          bannerFocusX: data.bannerFocusX ?? 50,
+          bannerFocusY: data.bannerFocusY ?? 50,
+          startTime: this.parseDate(data.startTime, 'Thời gian bắt đầu'),
+          endTime: this.parseDate(data.endTime, 'Thời gian kết thúc'),
+          featured: data.featured ?? false,
+          featuredOrder: data.featuredOrder ?? 0,
+          status: needsSeats ? 'DRAFT' : (data.status ?? 'ON_SALE'),
+          saleOpenAt: data.saleOpenAt ? new Date(data.saleOpenAt) : null,
+        }),
+      );
+      const blocks: { ticket: Ticket; rows: number; seatsPerRow: number }[] =
+        [];
+      for (const [i, t] of tiers.entries()) {
+        const ticket = await m.save(
+          m.create(Ticket, {
+            type: t.type,
+            price: t.price,
+            // Seated: set from its seats below (or once the map is made).
+            quantity: isSeated(t) ? 0 : t.quantity,
+            seating: isSeated(t) ? 'SEATED' : 'GENERAL',
+            description: t.description?.trim() || null,
+            color: t.color ?? null,
+            event: { id: saved.id } as Event,
+          }),
+        );
+        if (grid[i]) blocks.push({ ticket, ...grid[i] });
+      }
+      if (blocks.length) {
+        await this.rebuildSeats(m, saved.id, this.gridLayout(blocks));
+      } else if (venueLayout) {
+        // The event's own copy, its blocks not yet given a tier.
+        await m.update(Event, saved.id, {
+          seatLayout: {
+            ...venueLayout,
+            sections: (venueLayout.sections ?? []).map((sec) => ({
+              ...sec,
+              ticketId: undefined,
+            })),
+          },
+        });
+      }
+      return saved.id;
+    });
+
+    return { ...(await this.getEvent(id)), needsSeats };
+  }
+
+  /**
+   * A map for a grid event: each tier one block of rows x seatsPerRow,
+   * centred under the stage, top to bottom, its rows lettered on from
+   * the block above (VIP A–E, then Standard F…).
+   */
+  private gridLayout(
+    blocks: { ticket: Ticket; rows: number; seatsPerRow: number }[],
+  ): SeatLayout {
+    const CELL = 28;
+    const width = Math.max(
+      900,
+      ...blocks.map((b) => b.seatsPerRow * CELL + 80),
+    );
+    let y = 80;
+    let row = 0;
+    const sections = blocks.map((b, i) => {
+      const w = b.seatsPerRow * CELL;
+      const section = {
+        id: `g${i + 1}`,
+        type: 'rect',
+        label: b.ticket.type,
+        ticketId: b.ticket.id,
+        x: Math.round((width - w) / 2),
+        y,
+        rows: b.rows,
+        seatsPerRow: b.seatsPerRow,
+        rotation: 0,
+        curve: 0,
+        startLabel: this.rowName(row),
+        color: b.ticket.color ?? ZONE_COLORS[i % ZONE_COLORS.length],
+      };
+      y += b.rows * CELL + 36;
+      row += b.rows;
+      return section;
+    });
+    return {
+      stage: { x: Math.round((width - 340) / 2), y: 16, w: 340, h: 40 },
+      sections,
+    } as SeatLayout;
   }
 
   async updateEvent(
@@ -333,7 +479,18 @@ export class AdminService {
     if (data.featured !== undefined) event.featured = data.featured;
     if (data.featuredOrder !== undefined)
       event.featuredOrder = data.featuredOrder;
-    if (data.status !== undefined) event.status = data.status;
+    if (data.status !== undefined && data.status !== event.status) {
+      if (data.status !== 'DRAFT') {
+        const missing = await this.tiersWithoutSeats(id);
+        if (missing.length) {
+          throw new BadRequestException(
+            `Chưa mở bán được: hạng vé ${missing.map((n) => `"${n}"`).join(', ')} chưa có ghế. ` +
+              'Hãy xếp ghế trong "Sơ đồ ghế" trước.',
+          );
+        }
+      }
+      event.status = data.status;
+    }
     if ('saleOpenAt' in data)
       event.saleOpenAt = data.saleOpenAt ? new Date(data.saleOpenAt) : null;
 
@@ -396,40 +553,19 @@ export class AdminService {
     });
     if (!event) throw new NotFoundException('Sự kiện không tồn tại.');
 
+    const seated = data.seating !== 'GENERAL';
     const ticket = this.ticketsRepo.create({
       type: data.type,
       price: data.price,
-      quantity: data.quantity,
-      seating: data.seating === 'GENERAL' ? 'GENERAL' : 'SEATED',
+      quantity: seated ? 0 : data.quantity,
+      seating: seated ? 'SEATED' : 'GENERAL',
       description: data.description?.trim() || null,
       color: data.color ?? null,
       event,
     });
-    const savedTicket = await this.ticketsRepo.save(ticket);
-
-    // GA tickets have no seat map to place on — availability is tracked
-    // purely through ticket.quantity, so there's nothing to generate.
-    if (savedTicket.seating === 'GENERAL') {
-      return this.getEvent(eventId);
-    }
-
-    // For SVG-layout events, seats are created from the drawn sections via
-    // "Tạo ghế" in the designer — auto-generating a grid here would produce
-    // seats that don't match the layout. Only grid-generate for plain events.
-    const usesLayout =
-      !!event.seatLayout?.sections?.length ||
-      !!event.venue?.layout?.sections?.length;
-
-    if (!usesLayout) {
-      const maxRow = await this.seatsRepo
-        .createQueryBuilder('s')
-        .innerJoin('s.ticket', 't')
-        .where('t.eventId = :eventId', { eventId })
-        .select('MAX(s.row)', 'max')
-        .getRawOne<{ max: number | null }>();
-      await this.generateSeats(savedTicket, Number(maxRow?.max || 0));
-    }
-
+    await this.ticketsRepo.save(ticket);
+    // A seated tier starts with no seats: the admin gives it a block in the
+    // seat designer, and its tickets are its seats.
     return this.getEvent(eventId);
   }
 
@@ -476,6 +612,11 @@ export class AdminService {
       patch.price = price;
     }
 
+    if (data.quantity !== undefined && ticket.seating !== 'GENERAL') {
+      throw new BadRequestException(
+        'Số vé của hạng ngồi bằng số ghế trên sơ đồ. Hãy thêm hoặc bớt ghế trong "Sơ đồ ghế".',
+      );
+    }
     if (data.quantity !== undefined) {
       // The admin edits the tier's TOTAL (held + sold + left). The column
       // stores what is left, which buyers lower and raise as they hold and
@@ -487,13 +628,6 @@ export class AdminService {
           'Số lượng vé phải là số nguyên không âm.',
         );
       }
-
-      // Seats of a layout-based event are drawn in the designer, so a grid
-      // generated here wouldn't line up with it. Only the number changes; the
-      // admin rebuilds seats with "Tạo ghế".
-      const usesLayout =
-        !!ticket.event?.seatLayout?.sections?.length ||
-        !!ticket.event?.venue?.layout?.sections?.length;
 
       await this.ticketsRepo.manager.transaction(async (m) => {
         await m
@@ -511,33 +645,6 @@ export class AdminService {
           throw new BadRequestException(
             `Không thể giảm xuống ${total} vé — đã có ${taken} vé đang giữ hoặc đã bán.`,
           );
-        }
-
-        if (ticket.seating === 'SEATED' && !usesLayout) {
-          const seats = await m.find(Seat, {
-            where: { ticket: { id: ticketId } },
-          });
-          const delta = total - seats.length;
-          if (delta > 0) {
-            const maxRow = await m
-              .createQueryBuilder(Seat, 's')
-              .innerJoin('s.ticket', 't')
-              .where('t.eventId = :eventId', { eventId: ticket.event.id })
-              .select('MAX(s.row)', 'max')
-              .getRawOne<{ max: number | null }>();
-            await this.generateSeats(
-              { ...ticket, type: patch.type ?? ticket.type, quantity: delta },
-              Number(maxRow?.max || 0),
-              m,
-            );
-          } else if (delta < 0) {
-            // Drop free seats only, from the far end of the grid inwards, so
-            // the low-numbered seats people expect to keep are the last to go.
-            const free = seats
-              .filter((s) => s.status === 'AVAILABLE')
-              .sort((a, b) => b.row - a.row || b.col - a.col);
-            await m.remove(free.slice(0, -delta));
-          }
         }
 
         await m.update(Ticket, ticketId, { ...patch, quantity: total - taken });
@@ -861,12 +968,183 @@ export class AdminService {
 
   // ─── Seat Layout Designer ────────────────────────────────────────────────
 
-  async saveSeatLayout(eventId: number, layout: SeatLayout) {
-    const event = await this.eventsRepo.findOne({ where: { id: eventId } });
-    if (!event) throw new NotFoundException('Sự kiện không tồn tại.');
-    event.seatLayout = layout;
-    await this.eventsRepo.save(event);
-    return { message: 'Layout saved.' };
+  /**
+   * Saves an event's seat map, and with it the seats: what the map shows is
+   * what buyers can pick. Moving, renaming or recolouring blocks keeps the
+   * seats. A change to which tier a block sells, or to how many seats it
+   * has, makes the seats afresh: refused once any seat is held or sold,
+   * and for a map made from a real hall plan, whose seats cannot be redrawn.
+   * `force` makes them afresh even if nothing changed.
+   */
+  async saveSeatLayout(
+    eventId: number,
+    layout: SeatLayout,
+    opts: { force?: boolean } = {},
+  ) {
+    return this.eventsRepo.manager.transaction(async (m) => {
+      const event = await m.findOne(Event, { where: { id: eventId } });
+      if (!event) throw new NotFoundException('Sự kiện không tồn tại.');
+      // Locked so no hold lands while the seats change.
+      const tickets = await m.find(Ticket, {
+        where: { event: { id: eventId } },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const own = new Map(tickets.map((t) => [t.id, t]));
+      const sections = layout.sections ?? [];
+      for (const sec of sections) {
+        if (sec.ticketId == null) continue;
+        const t = own.get(sec.ticketId);
+        if (!t) {
+          throw new BadRequestException(
+            `Khu "${sec.label ?? ''}" được gán một hạng vé không thuộc sự kiện này.`,
+          );
+        }
+        if (t.seating === 'GENERAL') {
+          throw new BadRequestException(
+            `Hạng vé "${t.type}" là vé đứng, không gán vào khu ghế được.`,
+          );
+        }
+      }
+
+      const seated = tickets.filter((t) => t.seating !== 'GENERAL');
+      const ids = seated.map((t) => t.id);
+      const actual = await this.seatCounts(m, ids);
+      const expected = new Map<number, number>();
+      for (const sec of sections) {
+        if (sec.ticketId == null) continue;
+        expected.set(
+          sec.ticketId,
+          (expected.get(sec.ticketId) ?? 0) + this.sectionSeats(sec),
+        );
+      }
+      const unchanged =
+        this.seatShape(event.seatLayout) === this.seatShape(layout) &&
+        ids.every((id) => (actual.get(id) ?? 0) === (expected.get(id) ?? 0));
+      if (unchanged && !opts.force) {
+        await m.update(Event, eventId, { seatLayout: layout });
+        return { message: 'Đã lưu sơ đồ.', rebuilt: false };
+      }
+
+      const keepOnly = 'Bạn vẫn chỉnh được vị trí, tên khu và màu.';
+      if (sections.some((sec) => sec.seatCount != null)) {
+        throw new BadRequestException(
+          `Sơ đồ này dựng từ danh sách ghế thật nên không thêm, bớt hay đổi số ghế được. ${keepOnly}`,
+        );
+      }
+      const busy = ids.length
+        ? await m.count(Seat, {
+            where: { ticket: { id: In(ids) }, status: Not('AVAILABLE') },
+          })
+        : 0;
+      if (busy) {
+        throw new BadRequestException(
+          `Đã có ${busy} ghế đang được giữ hoặc đã bán, nên không đổi được khu hay số ghế. ${keepOnly}`,
+        );
+      }
+      const had = [...actual.values()].reduce((a, b) => a + b, 0);
+      if (had > 0 && expected.size === 0) {
+        throw new BadRequestException(
+          `Chưa có khu nào được gán hạng vé: lưu lúc này sẽ xoá hết ${had} ghế hiện có. Hãy gán "Loại vé" cho các khu trước.`,
+        );
+      }
+      const total = await this.rebuildSeats(m, eventId, layout);
+      return {
+        message: `Đã lưu sơ đồ và tạo ${total} ghế.`,
+        rebuilt: true,
+        total,
+      };
+    });
+  }
+
+  /**
+   * What of a map decides its seats: which tier each block sells, its
+   * size, and how its rows are lettered. Positions, names and colours
+   * are left out.
+   */
+  private seatShape(layout: SeatLayout | null | undefined) {
+    return JSON.stringify(
+      (layout?.sections ?? [])
+        .filter((sec) => sec.ticketId != null)
+        .map((sec) => {
+          const rec = sec as LayoutSection & { type?: string };
+          return [
+            sec.ticketId,
+            rec.type ?? 'rect',
+            sec.rows ?? 1,
+            sec.seatsPerRow ?? 10,
+            sec.seatCount ?? null,
+            (sec.startLabel || 'A').toUpperCase(),
+            (((Math.round((sec.rotation || 0) / 90) % 4) + 4) % 4) % 2,
+          ];
+        }),
+    );
+  }
+
+  /**
+   * Makes the seats of an event's seated tiers from its map, replacing the
+   * old ones, and saves the map. Each tier then sells exactly its seats; a
+   * tier with no block has none. Callers have checked no seat is held or
+   * sold.
+   */
+  private async rebuildSeats(
+    m: EntityManager,
+    eventId: number,
+    layout: SeatLayout,
+  ) {
+    const tickets = await m.find(Ticket, {
+      where: { event: { id: eventId } },
+    });
+    const seatedIds = tickets
+      .filter((t) => t.seating !== 'GENERAL')
+      .map((t) => t.id);
+    if (seatedIds.length) {
+      await m.delete(Seat, { ticket: { id: In(seatedIds) } });
+    }
+    const counts = new Map<number, number>();
+    // Next free lettered row per tier: two blocks of one tier must not both
+    // start at "A", or a buyer could not tell which "A5" is theirs.
+    const nextRowIndex = new Map<number, number>();
+    let total = 0;
+    for (const section of layout.sections ?? []) {
+      const ticketId = section.ticketId;
+      if (ticketId == null || !seatedIds.includes(ticketId)) continue;
+      const rowCount = section.rows || 1;
+      const colCount = section.seatsPerRow || 10;
+      const startLabel = (section.startLabel || 'A').toUpperCase();
+      // Sections rotated ~90°/270° show their lettered rows running
+      // vertically: transpose so on-screen lines get the letters.
+      const rot = section.rotation || 0;
+      const transposed = (((Math.round(rot / 90) % 4) + 4) % 4) % 2 === 1;
+      const letteredCount = transposed ? colCount : rowCount;
+      const requested = Math.max(0, startLabel.charCodeAt(0) - 65);
+      const base = Math.max(requested, nextRowIndex.get(ticketId) ?? 0);
+      nextRowIndex.set(ticketId, base + letteredCount);
+
+      const seats: Partial<Seat>[] = [];
+      for (let r = 0; r < rowCount; r++) {
+        for (let c = 0; c < colCount; c++) {
+          seats.push({
+            row: r,
+            col: c,
+            label: transposed
+              ? `${this.rowName(base + c)}${r + 1}`
+              : `${this.rowName(base + r)}${c + 1}`,
+            status: 'AVAILABLE',
+            ticket: { id: ticketId } as Ticket,
+          });
+        }
+      }
+      for (let i = 0; i < seats.length; i += 1000) {
+        await m.insert(Seat, seats.slice(i, i + 1000));
+      }
+      counts.set(ticketId, (counts.get(ticketId) ?? 0) + seats.length);
+      total += seats.length;
+    }
+    for (const id of seatedIds) {
+      await m.update(Ticket, id, { quantity: counts.get(id) ?? 0 });
+    }
+    await m.update(Event, eventId, { seatLayout: layout });
+    return total;
   }
 
   async getSeatLayout(eventId: number) {
@@ -1016,8 +1294,7 @@ export class AdminService {
 
     if (!positioned) {
       // A drawn grid: the seats follow from rows × seats per row.
-      await this.eventsRepo.update(eventId, { seatLayout: layout });
-      const res = await this.generateSeatsFromLayout(eventId);
+      const res = await this.saveSeatLayout(eventId, layout, { force: true });
       return { ...res, message: `Đã sao chép sơ đồ. ${res.message}` };
     }
 
@@ -1093,126 +1370,18 @@ export class AdminService {
     });
   }
 
+  /** Makes the seats afresh from the map as saved (or the venue's). */
   async generateSeatsFromLayout(eventId: number) {
     const event = await this.eventsRepo.findOne({
       where: { id: eventId },
-      relations: ['tickets', 'tickets.seats', 'venue'],
+      relations: ['venue'],
     });
     if (!event) throw new NotFoundException('Sự kiện không tồn tại.');
-    if (!event.tickets?.length)
-      throw new BadRequestException('Chưa có loại vé nào.');
-
-    // Guard: refuse if any seat is already sold/held
-    for (const ticket of event.tickets) {
-      if (ticket.seats?.some((s) => s.status !== 'AVAILABLE')) {
-        throw new BadRequestException(
-          `Loại vé "${ticket.type}" đã có ghế đang giữ/đã bán. Không thể tạo lại.`,
-        );
-      }
-    }
-
-    // Use event's own layout first, then venue layout as fallback
     const layout = event.seatLayout || event.venue?.layout;
-
-    // Validate BEFORE deleting anything so a failed run never leaves the event seatless
-    const hasSections = !!layout?.sections?.length;
-    const ticketMap = new Map(event.tickets.map((t) => [t.id, t]));
-    const matchedSections = (layout?.sections ?? []).filter(
-      (s): s is LayoutSection & { ticketId: number } =>
-        s.ticketId !== undefined && ticketMap.has(s.ticketId),
-    );
-    if (layout?.sections?.some((s) => s.seatCount != null)) {
-      throw new BadRequestException(
-        'Sơ đồ này được dựng từ danh sách ghế thật của sự kiện, không tạo lại ghế tự động được.',
-      );
+    if (!layout?.sections?.length) {
+      throw new BadRequestException('Sự kiện chưa có sơ đồ ghế.');
     }
-    if (hasSections && !matchedSections.length) {
-      throw new BadRequestException(
-        'Chưa có khu nào trong sơ đồ được gán loại vé. Hãy chọn khu và gán "Loại vé" trước khi tạo ghế.',
-      );
-    }
-
-    // Remove all existing available seats
-    for (const ticket of event.tickets) {
-      if (ticket.seats?.length) await this.seatsRepo.remove(ticket.seats);
-    }
-
-    // ── Image-based layout (type: 'image') or no sections ─────────────────
-    if (!hasSections) {
-      let totalCreated = 0;
-      let rowOffset = 0;
-      for (const ticket of event.tickets) {
-        const rowsGenerated = await this.generateSeats(ticket, rowOffset);
-        rowOffset += rowsGenerated;
-        totalCreated += ticket.quantity;
-      }
-      return { message: `Đã tạo ${totalCreated} ghế.`, total: totalCreated };
-    }
-
-    // ── SVG sections-based layout ──────────────────────────────────────────
-
-    const seatCountPerTicket = new Map<number, number>();
-    // Next free lettered row per ticket. Without this, two sections of the same
-    // tier both started at "A" and produced two different seats both named
-    // "A5" — a buyer couldn't tell which block their seat was in.
-    const nextRowIndex = new Map<number, number>();
-    let totalCreated = 0;
-
-    for (const section of matchedSections) {
-      const ticket = ticketMap.get(section.ticketId)!;
-
-      const seats: Seat[] = [];
-      const rowCount = section.rows || 1;
-      const colCount = section.seatsPerRow || 10;
-      const startLabel = (section.startLabel || 'A').toUpperCase();
-
-      // Sections rotated ~90°/270° appear sideways on screen: their lettered
-      // rows run vertically. Transpose the labels so on-screen horizontal
-      // lines get the letters and seats get the numbers — the classic reading.
-      const rot = section.rotation || 0;
-      const transposed = (((Math.round(rot / 90) % 4) + 4) % 4) % 2 === 1;
-
-      // Honour the designer's start letter, but push past it when it would
-      // collide with rows another section of this tier already claimed.
-      const letteredCount = transposed ? colCount : rowCount;
-      const requested = Math.max(0, startLabel.charCodeAt(0) - 65);
-      const base = Math.max(requested, nextRowIndex.get(ticket.id) ?? 0);
-      nextRowIndex.set(ticket.id, base + letteredCount);
-
-      for (let r = 0; r < rowCount; r++) {
-        for (let c = 0; c < colCount; c++) {
-          const label = transposed
-            ? `${this.rowName(base + c)}${r + 1}`
-            : `${this.rowName(base + r)}${c + 1}`;
-          seats.push(
-            this.seatsRepo.create({
-              row: r,
-              col: c,
-              label,
-              status: 'AVAILABLE',
-              // Reference by id only: passing the loaded entity (with its stale
-              // `seats` relation) makes a later save() unlink the new seats.
-              ticket: { id: ticket.id } as Ticket,
-            }),
-          );
-        }
-      }
-
-      await this.seatsRepo.save(seats);
-      seatCountPerTicket.set(
-        ticket.id,
-        (seatCountPerTicket.get(ticket.id) ?? 0) + seats.length,
-      );
-      totalCreated += seats.length;
-    }
-
-    // Sync quantity with a column-only update — save() on a ticket entity that
-    // was loaded with its seats relation would NULL out the new seats' FKs.
-    for (const [ticketId, count] of seatCountPerTicket) {
-      await this.ticketsRepo.update(ticketId, { quantity: count });
-    }
-
-    return { message: `Đã tạo ${totalCreated} ghế.`, total: totalCreated };
+    return this.saveSeatLayout(eventId, layout, { force: true });
   }
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
@@ -1243,49 +1412,6 @@ export class AdminService {
       n = Math.floor(n / 26) - 1;
     } while (n >= 0);
     return out;
-  }
-
-  private async generateSeats(
-    ticket: Ticket,
-    rowOffset = 0,
-    m: EntityManager = this.seatsRepo.manager,
-  ): Promise<number> {
-    const qty = ticket.quantity;
-    if (qty <= 0) return 0;
-
-    const colsPerType: Record<string, number> = {
-      SVIP: 8,
-      VIP: 10,
-      Premium: 12,
-      Standard: 14,
-      Economy: 16,
-    };
-    const cols =
-      colsPerType[ticket.type] || Math.min(Math.ceil(Math.sqrt(qty * 2)), 16);
-    const rows = Math.ceil(qty / cols);
-
-    const seats: Seat[] = [];
-    let remaining = qty;
-
-    for (let r = 1; r <= rows && remaining > 0; r++) {
-      const globalRow = rowOffset + r;
-      const seatsInRow = Math.min(cols, remaining);
-      for (let c = 1; c <= seatsInRow; c++) {
-        seats.push(
-          this.seatsRepo.create({
-            row: globalRow,
-            col: c,
-            label: `${this.rowName(globalRow - 1)}${c}`,
-            status: 'AVAILABLE',
-            ticket: { id: ticket.id } as Ticket,
-          }),
-        );
-        remaining--;
-      }
-    }
-
-    await m.save(seats);
-    return rows;
   }
 
   // ─── Venues ───────────────────────────────────────────────────────────────

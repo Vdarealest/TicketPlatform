@@ -21,6 +21,7 @@ import {
 
 const SALE_STATUSES = ['DRAFT', 'UPCOMING', 'ON_SALE'] as const;
 const SEATING = ['SEATED', 'GENERAL'] as const;
+const SEAT_MAPS = ['GRID', 'VENUE', 'COPY', 'DRAW'] as const;
 const ROLES = ['USER', 'ADMIN'] as const;
 
 // ─── Tickets ───────────────────────────────────────────────────────────────
@@ -52,6 +53,19 @@ export class CreateTicketDto {
   @IsOptional()
   @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'Màu phải có dạng #RRGGBB.' })
   color?: string;
+
+  /** Seated tier of a GRID event: its block's rows and seats per row. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  rows?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  seatsPerRow?: number;
 }
 
 // Seating is fixed once a tier exists (switching would orphan seats/holds).
@@ -227,6 +241,11 @@ export class CreateEventDto {
   @ValidateNested({ each: true })
   @Type(() => CreateTicketDto)
   tickets?: CreateTicketDto[];
+
+  /** How the seated tiers get their seats (see AdminService.createEvent). */
+  @IsOptional()
+  @IsIn(SEAT_MAPS)
+  seatMap?: (typeof SEAT_MAPS)[number];
 }
 
 // ─── Venues ────────────────────────────────────────────────────────────────

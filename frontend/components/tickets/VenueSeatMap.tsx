@@ -127,9 +127,12 @@ export default function VenueSeatMap({ layout: rawLayout, tickets, selectedSeats
     if (stage) grow(stage.x, stage.y, stage.w, stage.h);
     if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 900; maxY = 620; }
     const PAD = 32;
-    const x = minX - PAD, y = minY - PAD;
-    const w = Math.max(maxX - minX + PAD * 2, 320);
+    // A small map (a few blocks, as a grid event makes) is framed at least
+    // 760 wide, centred, so its seats keep a normal size instead of being
+    // blown up to fill the width.
+    const w = Math.max(maxX - minX + PAD * 2, 760);
     const h = Math.max(maxY - minY + PAD * 2, 240);
+    const x = (minX + maxX) / 2 - w / 2, y = minY - PAD;
     return { x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
   }, [layout, stage]);
 

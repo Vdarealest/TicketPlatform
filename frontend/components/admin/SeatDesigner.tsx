@@ -67,7 +67,8 @@ interface SeatDesignerProps {
   initialStage?: DesignerStage | null;
   tickets?: TicketOption[] | null;
   emptyHint: string;
-  onSave: (layout: DesignerLayout) => Promise<void>;
+  /** Saves the map; may answer with what happened (e.g. "… và tạo 300 ghế"). */
+  onSave: (layout: DesignerLayout) => Promise<{ message?: string; rebuilt?: boolean } | void>;
   /** Optional second header button (e.g. "Tạo ghế"). Receives the current layout, returns a status message. */
   secondaryAction?: { label: string; busyLabel: string; run: (layout: DesignerLayout) => Promise<string> };
   /** More header buttons, before the others (e.g. "Sao chép sơ đồ"). */
@@ -403,16 +404,23 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
 
   const flash = (text: string) => {
     setMsg(text);
-    setTimeout(() => setMsg(''), 2500);
+    setTimeout(() => setMsg(''), Math.max(2500, text.length * 70));
   };
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      await onSave({ sections, stage });
-      flash(t.sd_saved);
-    } catch {
-      flash(t.sd_save_failed);
+      const res = await onSave({ sections, stage });
+      flash(res?.message ?? t.sd_saved);
+      // Saving made the seats afresh: the counts now follow the map.
+      if (res?.rebuilt) {
+        setTicketList(prev => prev?.map(tk => ({
+          ...tk,
+          seatCount: sections.filter(s => s.ticketId === tk.id).reduce((a, s) => a + seatsOf(s), 0),
+        })) ?? null);
+      }
+    } catch (err) {
+      flash(apiErrorMessage(err, t.sd_save_failed));
     } finally {
       setSaving(false);
     }
@@ -507,7 +515,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
               {mismatched.map(mm => (
                 <div key={mm.id}>{fmt(t.sd_mismatch_row, { type: mm.type, planned: mm.capacity, actual: mm.seatCount ?? 0 })}</div>
               ))}
-              {t.sd_mismatch_hint_1} <strong>&quot;{t.ad_ev_generate_seats}&quot;</strong> {t.sd_mismatch_hint_2}
+              {t.sd_mismatch_hint_1} <strong>&quot;{t.sd_save}&quot;</strong> {t.sd_mismatch_hint_2}
             </div>
           )}
           <div className="sd-btn-row">

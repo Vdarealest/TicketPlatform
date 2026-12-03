@@ -2,16 +2,26 @@
 
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import api, { apiErrorMessage } from '../../../lib/api';
 import { formatCurrencyVND } from '../../../lib/format';
 import { resolveImageUrl } from '../../../lib/image';
-import { useTranslation, translateCategory } from '../../../lib/i18n';
+import { useTranslation, translateCategory, fmt } from '../../../lib/i18n';
 
 interface Ticket {
   // quantity: tickets left. taken (admin event detail only): held or sold.
   id: number; type: string; price: number; quantity: number; seating?: 'SEATED' | 'GENERAL';
   description?: string | null; color?: string | null; taken?: number;
+  /** Seats the tier has (a seated tier sells exactly these). */
+  seatCount?: number;
 }
+
+/** Seated tiers with no seats yet: the event cannot go on sale. */
+const seatless = (tickets: Ticket[] | undefined) =>
+  (tickets ?? []).filter((tk) => tk.seating !== 'GENERAL' && !tk.seatCount);
+
+/** How a new event's seated tiers get their seats (AdminService.createEvent). */
+type SeatMap = 'GRID' | 'VENUE' | 'COPY' | 'DRAW';
 
 /** A tier's size as the admin thinks of it: left + held + sold. */
 const tierTotal = (t: Ticket) => t.quantity + (t.taken ?? 0);
@@ -23,9 +33,15 @@ interface EventItem {
   featured?: boolean; featuredOrder?: number;
   status?: 'DRAFT' | 'UPCOMING' | 'ON_SALE'; saleOpenAt?: string | null;
 }
-interface VenueOption { id: number; name: string; }
+interface VenueOption { id: number; name: string; layout?: { sections?: unknown[] } | null; }
+const hasMap = (v?: VenueOption) => !!v?.layout?.sections?.length;
 // description: what the tier includes; color: '' = automatic colour.
-interface TicketInput { type: string; price: string; quantity: string; seating: 'SEATED' | 'GENERAL'; description: string; color: string; }
+// rows/seatsPerRow: a seated tier's block when the event's seats are a grid.
+interface TicketInput {
+  type: string; price: string; quantity: string; seating: 'SEATED' | 'GENERAL'; description: string; color: string;
+  rows: string; seatsPerRow: string;
+}
+const NEW_TIER: TicketInput = { type: '', price: '', quantity: '', seating: 'SEATED', description: '', color: '', rows: '', seatsPerRow: '' };
 // An already-saved tier, held as strings so it can be typed into directly.
 // seating is read-only here — switching a tier between SEATED and GENERAL
 // after seats (or GA holds) already exist would orphan data, so it's fixed
@@ -33,7 +49,7 @@ interface TicketInput { type: string; price: string; quantity: string; seating: 
 interface ExistingTicketInput {
   // quantity here is the tier's total; taken is how many are held or sold.
   id: number; type: string; price: string; quantity: string; seating?: 'SEATED' | 'GENERAL';
-  description: string; color: string; taken: number;
+  description: string; color: string; taken: number; seatCount: number;
 }
 
 /** The tier's colour; empty means the automatic one (seat map or palette). */
@@ -92,6 +108,8 @@ function fromLocalInput(value: string): string | null {
 
 export default function AdminEvents() {
   const { t, lang } = useTranslation();
+  const router = useRouter();
+  const [seatMap, setSeatMap] = useState<SeatMap>('GRID');
   const [events, setEvents] = useState<EventItem[]>([]);
   const [venues, setVenues] = useState<VenueOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -121,7 +139,8 @@ export default function AdminEvents() {
 
   const openCreate = () => {
     setEditingId(null); setForm(EMPTY_FORM); setFormError(null);
-    setTicketInputs([{ type: 'Standard', price: '', quantity: '', seating: 'SEATED', description: '', color: '' }]);
+    setTicketInputs([{ ...NEW_TIER, type: 'Standard' }]);
+    setSeatMap('GRID');
     setExistingTickets([]);
     originalTickets.current = {};
     setShowModal(true);
@@ -146,7 +165,7 @@ export default function AdminEvents() {
     const saved = [...(ev.tickets || [])].sort((a, b) => a.id - b.id);
     setExistingTickets(saved.map((t) => ({
       id: t.id, type: t.type, price: String(t.price), quantity: String(tierTotal(t)), seating: t.seating,
-      description: t.description ?? '', color: t.color ?? '', taken: t.taken ?? 0,
+      description: t.description ?? '', color: t.color ?? '', taken: t.taken ?? 0, seatCount: t.seatCount ?? 0,
     })));
     originalTickets.current = Object.fromEntries(saved.map((t) => [t.id, t]));
     setShowModal(true);
@@ -178,12 +197,23 @@ export default function AdminEvents() {
     setFormError(null);
     try {
       const venueId = form.venueId ? Number(form.venueId) : null;
-      const newTickets = ticketInputs.filter((t) => t.type && t.price && t.quantity)
-        .map((t) => ({
-          type: t.type, price: Number(t.price), quantity: Number(t.quantity), seating: t.seating,
-          ...(t.description.trim() ? { description: t.description.trim() } : {}),
-          ...(t.color ? { color: t.color } : {}),
-        }));
+      // A seated tier's size is its seats: on a grid, rows x seats per row;
+      // otherwise whatever the map gives it.
+      const grid = !editingId && seatMap === 'GRID';
+      const filled = ticketInputs.filter((tk) => tk.type && tk.price && (tk.seating === 'SEATED' || tk.quantity));
+      const noSize = grid && filled.find((tk) => tk.seating === 'SEATED' && !(Number(tk.rows) > 0 && Number(tk.seatsPerRow) > 0));
+      if (noSize) {
+        setFormError(fmt(t.ad_ev_grid_missing, { name: noSize.type }));
+        setSaving(false);
+        return;
+      }
+      const newTickets = filled.map((tk) => ({
+        type: tk.type, price: Number(tk.price), seating: tk.seating,
+        quantity: tk.seating === 'SEATED' ? 0 : Number(tk.quantity),
+        ...(grid && tk.seating === 'SEATED' ? { rows: Number(tk.rows), seatsPerRow: Number(tk.seatsPerRow) } : {}),
+        ...(tk.description.trim() ? { description: tk.description.trim() } : {}),
+        ...(tk.color ? { color: tk.color } : {}),
+      }));
 
       // Send absolute instants, never the bare wall-clock the inputs hold
       const payload = {
@@ -204,7 +234,8 @@ export default function AdminEvents() {
           const patch: Record<string, string | number | null> = {};
           if (t.type !== before.type) patch.type = t.type;
           if (Number(t.price) !== before.price) patch.price = Number(t.price);
-          if (Number(t.quantity) !== tierTotal(before)) patch.quantity = Number(t.quantity);
+          // A seated tier's size is its seats, changed on the seat map.
+          if (t.seating === 'GENERAL' && Number(t.quantity) !== tierTotal(before)) patch.quantity = Number(t.quantity);
           if (t.description.trim() !== (before.description ?? '')) patch.description = t.description.trim();
           if (t.color !== (before.color ?? '')) patch.color = t.color || null;
           if (Object.keys(patch).length) {
@@ -216,7 +247,17 @@ export default function AdminEvents() {
           await api.post(`/admin/events/${editingId}/tickets`, t);
         }
       } else {
-        await api.post('/admin/events', { ...payload, tickets: newTickets });
+        const res = await api.post('/admin/events', {
+          ...payload,
+          ...(needsMap ? { status: 'DRAFT' } : {}),
+          tickets: newTickets,
+          seatMap,
+        });
+        if (res.data.needsSeats) {
+          // Saved as a draft: finish its seats on the seat map page.
+          router.push(`/admin/events/${res.data.id}/seats${seatMap === 'COPY' ? '?copy=1' : ''}`);
+          return;
+        }
       }
       setShowModal(false); load();
     } catch (err) {
@@ -242,7 +283,24 @@ export default function AdminEvents() {
     }
   };
 
-  const addTicketInput = () => setTicketInputs([...ticketInputs, { type: '', price: '', quantity: '', seating: 'SEATED', description: '', color: '' }]);
+  const addTicketInput = () => setTicketInputs([...ticketInputs, { ...NEW_TIER }]);
+
+  // Creating with seated tiers and a map still to make: saved as a draft.
+  const hasSeatedInput = ticketInputs.some((tk) => tk.seating === 'SEATED');
+  const needsMap = !editingId && hasSeatedInput && seatMap !== 'GRID';
+  const chosenVenue = venues.find((v) => String(v.id) === form.venueId);
+  // Editing: seated tiers with no seats keep the event off sale.
+  const editingSeatless = editingId
+    ? seatless(events.find((e) => e.id === editingId)?.tickets)
+    : [];
+  const pickVenue = (venueId: string) => {
+    setForm({ ...form, venueId });
+    if (editingId) return;
+    const v = venues.find((x) => String(x.id) === venueId);
+    // A venue with a map: that is the obvious way to seat the event.
+    if (hasMap(v) && seatMap === 'GRID') setSeatMap('VENUE');
+    if (!hasMap(v) && seatMap === 'VENUE') setSeatMap('GRID');
+  };
   const updateTicketInput = (idx: number, field: keyof TicketInput, val: string) => {
     const copy = [...ticketInputs]; copy[idx] = { ...copy[idx], [field]: val }; setTicketInputs(copy);
   };
@@ -293,6 +351,14 @@ export default function AdminEvents() {
                         <span style={{ fontWeight: 600, color: 'var(--text-primary)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{ev.title}</span>
                         {ev.status === 'DRAFT' && <span className="adm-status adm-status--draft">{t.ad_ev_status_draft}</span>}
                         {ev.status === 'UPCOMING' && <span className="adm-status adm-status--upcoming">{t.ad_ev_status_upcoming}</span>}
+                        {seatless(ev.tickets).length > 0 && (
+                          <span
+                            className="adm-status adm-status--noseats"
+                            title={fmt(t.ad_ev_no_seats_title, { names: seatless(ev.tickets).map((x) => x.type).join(', ') })}
+                          >
+                            {t.ad_ev_no_seats}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </td>
@@ -308,7 +374,7 @@ export default function AdminEvents() {
                   ))}</td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                      <Link href={`/admin/events/${ev.id}/seats`} className="admin-btn admin-btn--ghost admin-btn--sm" style={{ textDecoration: 'none' }}>Seats</Link>
+                      <Link href={`/admin/events/${ev.id}/seats`} className="admin-btn admin-btn--ghost admin-btn--sm" style={{ textDecoration: 'none' }}>{t.ad_ev_seats_link}</Link>
                       <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openEdit(ev)}>{t.ad_edit}</button>
                       <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDelete(ev.id)}>{t.ad_delete}</button>
                     </div>
@@ -348,13 +414,13 @@ export default function AdminEvents() {
 
             <div className="admin-form-group">
               <label className="admin-form-label">{t.ad_ev_venue_label}</label>
-              <select className="admin-form-input" value={form.venueId} onChange={(e) => setForm({ ...form, venueId: e.target.value })}>
+              <select className="admin-form-input" value={form.venueId} onChange={(e) => pickVenue(e.target.value)}>
                 <option value="">{t.ad_ev_venue_none}</option>
                 {venues.map((v) => (
                   <option key={v.id} value={v.id}>{v.name}</option>
                 ))}
               </select>
-              {form.venueId && (
+              {hasMap(chosenVenue) && (
                 <p style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>
                   {t.ad_ev_venue_hint}
                 </p>
@@ -375,13 +441,21 @@ export default function AdminEvents() {
               <label className="admin-form-label">{t.ad_ev_sale_status_label}</label>
               <select
                 className="admin-form-input"
-                value={form.status}
+                value={needsMap ? 'DRAFT' : form.status}
+                disabled={needsMap}
                 onChange={(e) => setForm({ ...form, status: e.target.value as typeof form.status })}
               >
                 <option value="DRAFT">{t.ad_ev_opt_draft}</option>
-                <option value="UPCOMING">{t.ad_ev_opt_upcoming}</option>
-                <option value="ON_SALE">{t.ad_ev_opt_on_sale}</option>
+                {/* No sale while a seated tier has no seats (the server says so too). */}
+                <option value="UPCOMING" disabled={editingSeatless.length > 0 && form.status !== 'UPCOMING'}>{t.ad_ev_opt_upcoming}</option>
+                <option value="ON_SALE" disabled={editingSeatless.length > 0 && form.status !== 'ON_SALE'}>{t.ad_ev_opt_on_sale}</option>
               </select>
+              {needsMap && <p className="adm-form-note">{t.ad_ev_draft_until_seats}</p>}
+              {editingSeatless.length > 0 && (
+                <p className="adm-form-note adm-form-note--warn">
+                  {fmt(t.ad_ev_cannot_sell, { names: editingSeatless.map((x) => x.type).join(', ') })}
+                </p>
+              )}
               {form.status === 'UPCOMING' && (
                 <div style={{ marginTop: 8 }}>
                   <label className="admin-form-label">{t.ad_ev_sale_open_label}</label>
@@ -567,17 +641,26 @@ export default function AdminEvents() {
                           placeholder={t.ad_ev_ticket_price_ph}
                           style={{ width: 110 }}
                         />
-                        <input
-                          className="admin-form-input"
-                          type="number"
-                          min={tk.taken}
-                          value={tk.quantity}
-                          onChange={(e) => updateExistingTicket(tk.id, 'quantity', e.target.value)}
-                          placeholder={t.ad_ev_ticket_qty_ph}
-                          title={`${t.ad_ev_ticket_taken}: ${tk.taken}`}
-                          aria-describedby={`taken-${tk.id}`}
-                          style={{ width: 88 }}
-                        />
+                        {tk.seating === 'GENERAL' ? (
+                          <input
+                            className="admin-form-input"
+                            type="number"
+                            min={tk.taken}
+                            value={tk.quantity}
+                            onChange={(e) => updateExistingTicket(tk.id, 'quantity', e.target.value)}
+                            placeholder={t.ad_ev_ticket_qty_ph}
+                            title={`${t.ad_ev_ticket_taken}: ${tk.taken}`}
+                            aria-describedby={`taken-${tk.id}`}
+                            style={{ width: 88 }}
+                          />
+                        ) : (
+                          <span
+                            className={`admin-ticket-seats${tk.seatCount ? '' : ' admin-ticket-seats--none'}`}
+                            title={t.ad_ev_seat_count_title}
+                          >
+                            {tk.seatCount ? fmt(t.ad_ev_seat_count, { n: tk.seatCount }) : t.ad_ev_no_seats}
+                          </span>
+                        )}
                         <span id={`taken-${tk.id}`} className="admin-ticket-taken">
                           {t.ad_ev_ticket_taken}: {tk.taken}
                         </span>
@@ -616,7 +699,20 @@ export default function AdminEvents() {
                   <div className="admin-ticket-row" key={i}>
                     <input className="admin-form-input" value={tk.type} onChange={(e) => updateTicketInput(i, 'type', e.target.value)} placeholder={t.ad_ev_ticket_type_ph} style={{ flex: 1 }} />
                     <input className="admin-form-input" type="number" value={tk.price} onChange={(e) => updateTicketInput(i, 'price', e.target.value)} placeholder={t.ad_ev_ticket_price_ph} style={{ width: 110 }} />
-                    <input className="admin-form-input" type="number" value={tk.quantity} onChange={(e) => updateTicketInput(i, 'quantity', e.target.value)} placeholder={t.ad_ev_ticket_qty_ph} style={{ width: 70 }} />
+                    {tk.seating === 'GENERAL' ? (
+                      <input className="admin-form-input" type="number" value={tk.quantity} onChange={(e) => updateTicketInput(i, 'quantity', e.target.value)} placeholder={t.ad_ev_ticket_qty_ph} style={{ width: 70 }} />
+                    ) : !editingId && seatMap === 'GRID' ? (
+                      <span className="admin-ticket-grid">
+                        <input className="admin-form-input" type="number" min={1} max={100} value={tk.rows} onChange={(e) => updateTicketInput(i, 'rows', e.target.value)} placeholder={t.ad_ev_rows_ph} aria-label={t.ad_ev_rows_ph} />
+                        ×
+                        <input className="admin-form-input" type="number" min={1} max={60} value={tk.seatsPerRow} onChange={(e) => updateTicketInput(i, 'seatsPerRow', e.target.value)} placeholder={t.ad_ev_per_row_ph} aria-label={t.ad_ev_per_row_ph} />
+                        {Number(tk.rows) > 0 && Number(tk.seatsPerRow) > 0 && (
+                          <span className="admin-ticket-grid__n">{fmt(t.ad_ev_grid_total, { n: Number(tk.rows) * Number(tk.seatsPerRow) })}</span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="admin-ticket-seats" title={t.ad_ev_seat_count_title}>{t.ad_ev_by_map}</span>
+                    )}
                     <TierColor value={tk.color} onChange={(v) => updateTicketInput(i, 'color', v)} />
                     <select
                       className="admin-form-input"
@@ -644,7 +740,36 @@ export default function AdminEvents() {
               {editingId !== null && existingTickets.length === 0 && ticketInputs.length === 0 && (
                 <p style={{ fontSize: 12, color: '#b45309', marginTop: 6 }}>{t.ad_ev_no_tickets_warning}</p>
               )}
+              {editingId !== null && ticketInputs.some((tk) => tk.seating === 'SEATED') && (
+                <p className="adm-form-note">{t.ad_ev_new_seated_hint}</p>
+              )}
             </div>
+
+            {!editingId && hasSeatedInput && (
+              <div className="admin-form-group">
+                <label className="admin-form-label">{t.ad_ev_seatmap_label}</label>
+                <div className="adm-seatmap" role="radiogroup" aria-label={t.ad_ev_seatmap_label}>
+                  {(['GRID', 'VENUE', 'COPY', 'DRAW'] as SeatMap[]).map((m) => {
+                    const off = m === 'VENUE' && !hasMap(chosenVenue);
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        role="radio"
+                        aria-checked={seatMap === m}
+                        disabled={off}
+                        className={`adm-seatmap__opt${seatMap === m ? ' adm-seatmap__opt--on' : ''}`}
+                        onClick={() => setSeatMap(m)}
+                      >
+                        <strong>{t[`ad_ev_seatmap_${m.toLowerCase()}` as 'ad_ev_seatmap_grid']}</strong>
+                        <span>{off ? t.ad_ev_seatmap_venue_none : t[`ad_ev_seatmap_${m.toLowerCase()}_desc` as 'ad_ev_seatmap_grid_desc']}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {needsMap && <p className="adm-form-note">{t.ad_ev_seatmap_next}</p>}
+              </div>
+            )}
 
             {formError && (
               <p style={{

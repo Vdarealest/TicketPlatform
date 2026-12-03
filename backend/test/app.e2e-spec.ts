@@ -319,13 +319,110 @@ describe('Vietix API (e2e)', () => {
       await api()
         .put(`/admin/tickets/${tier.id}`)
         .set(auth())
-        .send({ price: 350000, quantity: 25 })
+        .send({ price: 350000 })
         .expect(200);
+      // A seated tier sells its seats: its size is not typed in.
+      await api()
+        .put(`/admin/tickets/${tier.id}`)
+        .set(auth())
+        .send({ quantity: 25 })
+        .expect(400);
       await api()
         .post(`/admin/events/${eventId}/tickets`)
         .set(auth())
         .send({ type: 'VIP', price: 900000, quantity: 10, seating: 'SEATED' })
         .expect(201);
+    });
+
+    it('admin: no sale while a seated tier has no seats; saving the map makes them', async () => {
+      const layoutRes = await api()
+        .get(`/admin/events/${eventId}/seat-layout`)
+        .set(auth())
+        .expect(200);
+      const tiers = layoutRes.body.tickets as {
+        id: number;
+        type: string;
+        quantity: number;
+        seatCount: number;
+      }[];
+      const standard = tiers.find((x) => x.type === 'Standard')!;
+      const vip = tiers.find((x) => x.type === 'VIP')!;
+      // Created as a grid from its quantity (20): 3 rows of 7.
+      expect(standard.seatCount).toBe(21);
+      expect(vip.seatCount).toBe(0);
+
+      const refused = await api()
+        .put(`/admin/events/${eventId}`)
+        .set(auth())
+        .send({ status: 'UPCOMING' })
+        .expect(400);
+      expect(refused.body.message).toContain('"VIP"');
+
+      const layout = layoutRes.body.layout;
+      const saved = await api()
+        .put(`/admin/events/${eventId}/seat-layout`)
+        .set(auth())
+        .send({
+          ...layout,
+          sections: [
+            ...layout.sections,
+            {
+              id: 'v1',
+              label: 'VIP',
+              ticketId: vip.id,
+              x: 0,
+              y: 400,
+              rows: 2,
+              seatsPerRow: 5,
+              rotation: 0,
+              curve: 0,
+              startLabel: 'A',
+              color: '#f59e0b',
+            },
+          ],
+        })
+        .expect(200);
+      expect(saved.body.message).toContain('31');
+
+      const after = (
+        await api()
+          .get(`/admin/events/${eventId}/seat-layout`)
+          .set(auth())
+          .expect(200)
+      ).body.tickets as { type: string; quantity: number; seatCount: number }[];
+      expect(after.find((x) => x.type === 'VIP')).toMatchObject({
+        quantity: 10,
+        seatCount: 10,
+      });
+
+      // Moving a block keeps the seats.
+      const moved = await api()
+        .put(`/admin/events/${eventId}/seat-layout`)
+        .set(auth())
+        .send({
+          ...layout,
+          sections: [
+            ...layout.sections.map((x: { x: number }) => ({
+              ...x,
+              x: x.x + 20,
+            })),
+            {
+              id: 'v1',
+              label: 'VIP',
+              ticketId: vip.id,
+              x: 40,
+              y: 400,
+              rows: 2,
+              seatsPerRow: 5,
+              rotation: 0,
+              curve: 0,
+              startLabel: 'A',
+              color: '#f59e0b',
+            },
+          ],
+        })
+        .expect(200);
+      expect(moved.body.rebuilt).toBe(false);
     });
 
     it('admin: copies a real hall plan, seat by seat, onto another event', async () => {

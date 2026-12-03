@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import api from '@/lib/api';
 import { useTranslation, fmt } from '@/lib/i18n';
 import SeatDesigner, { DesignerLayout, DesignerSection, DesignerStage } from '@/components/admin/SeatDesigner';
@@ -20,7 +20,9 @@ export default function SeatDesignerPage() {
   const [venueName, setVenueName] = useState<string | null>(null);
   const [initialSections, setInitialSections] = useState<DesignerSection[]>([]);
   const [initialStage, setInitialStage] = useState<DesignerStage | null>(null);
-  const [copying, setCopying] = useState(false);
+  // Opens straight away when the event was created to copy another's map.
+  const searchParams = useSearchParams();
+  const [copying, setCopying] = useState(() => searchParams.get('copy') === '1');
   // The designer reads its layout once: a new key remounts it after a copy.
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState('');
@@ -50,9 +52,12 @@ export default function SeatDesignerPage() {
 
   useEffect(() => { void load(); }, [load]);
 
+  // Saving the map makes its seats (the server says how many).
   const saveLayout = async (layout: DesignerLayout) => {
-    await api.put(`/admin/events/${eventId}/seat-layout`, { ...kept, ...layout });
+    const res = await api.put(`/admin/events/${eventId}/seat-layout`, { ...kept, ...layout });
+    return res.data as { message?: string; rebuilt?: boolean };
   };
+
 
   if (loading) return <div className="adm-loading"><div className="edp-spinner" /><span>{t.ad_loading}</span></div>;
 
@@ -73,16 +78,6 @@ export default function SeatDesignerPage() {
           {t.cl_open}
         </button>
       }
-      secondaryAction={{
-        label: t.ad_ev_generate_seats,
-        busyLabel: t.ad_ev_generating_seats,
-        run: async (layout) => {
-          // Save first so generation always uses what's on screen
-          await saveLayout(layout);
-          const res = await api.post(`/admin/events/${eventId}/generate-seats`);
-          return res.data.message ?? t.ad_ev_seats_created;
-        },
-      }}
     />
     {copying && (
       <CopyLayoutDialog
