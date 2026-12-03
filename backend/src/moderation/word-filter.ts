@@ -14,6 +14,10 @@
  * Both forms also undo the usual evasions: separators inside a word
  * ("l.ồ.n", "đ-m"), stretched letters ("nguuuu"), and look-alike digits and
  * symbols ("d1t", "@").
+ *
+ * Admins add their own terms from the admin page (moderation.service.ts keeps
+ * them in the banned_word table); they are compiled with compileTerm and
+ * passed to scanText next to this list.
  */
 
 export type Severity = 'block' | 'flag';
@@ -21,7 +25,8 @@ export type Severity = 'block' | 'flag';
 export interface FilterHit {
   term: string;
   severity: Severity;
-  category: 'hate' | 'threat' | 'sexual' | 'profanity' | 'insult';
+  /** custom: added by an admin. */
+  category: 'hate' | 'threat' | 'sexual' | 'profanity' | 'insult' | 'custom';
 }
 
 interface Term extends FilterHit {
@@ -86,6 +91,20 @@ const TERMS: Term[] = [
   { term: 'fuck', severity: 'block', category: 'sexual', form: 'bare' },
   { term: 'motherfucker', severity: 'block', category: 'sexual', form: 'bare' },
   { term: 'pussy', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'fucking', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'fucked', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'fucker', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'fck', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'fuk', severity: 'block', category: 'sexual', form: 'bare' },
+  // Teen-code spellings of the words above.
+  { term: 'djt', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'ditme', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'ditmemay', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'dume', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'đụ', severity: 'block', category: 'sexual', form: 'marked' },
+  { term: 'loz', severity: 'block', category: 'sexual', form: 'bare' },
+  { term: 'lìn', severity: 'block', category: 'sexual', form: 'marked' },
+  { term: 'dbrr', severity: 'block', category: 'sexual', form: 'bare' },
 
   // ── Profanity (acronyms people type without marks) ───────────────────
   { term: 'đm', severity: 'flag', category: 'profanity', form: 'marked' },
@@ -99,6 +118,27 @@ const TERMS: Term[] = [
   { term: 'vkl', severity: 'flag', category: 'profanity', form: 'bare' },
   { term: 'vl', severity: 'flag', category: 'profanity', form: 'bare' },
   { term: 'clgt', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'dkm', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'dcmm', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'cdm', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'cdmm', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'cl', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'clm', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'clmm', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'cc', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'cmn', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'vcc', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'vcd', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'vlz', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'vleu', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'vờ lờ', severity: 'flag', category: 'profanity', form: 'marked' },
+  { term: 'wtf', severity: 'flag', category: 'profanity', form: 'bare' },
+  { term: 'cứt', severity: 'flag', category: 'profanity', form: 'marked' },
+  { term: 'mẹ kiếp', severity: 'flag', category: 'profanity', form: 'marked' },
+  { term: 'tổ sư', severity: 'flag', category: 'profanity', form: 'marked' },
+  { term: 'tiên sư', severity: 'flag', category: 'profanity', form: 'marked' },
+  { term: 'tổ cha', severity: 'flag', category: 'profanity', form: 'marked' },
+  { term: 'bullshit', severity: 'flag', category: 'profanity', form: 'bare' },
   { term: 'đéo', severity: 'flag', category: 'profanity', form: 'marked' },
   { term: 'đếch', severity: 'flag', category: 'profanity', form: 'marked' },
   {
@@ -122,6 +162,27 @@ const TERMS: Term[] = [
   { term: 'chó má', severity: 'flag', category: 'insult', form: 'marked' },
   { term: 'khốn nạn', severity: 'flag', category: 'insult', form: 'marked' },
   { term: 'mất dạy', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'thằng chó', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'đồ chó', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'óc lợn', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'óc heo', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'óc trâu', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'súc sinh', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'thằng khốn', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'đồ khốn', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'lũ ngu', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'bọn ngu', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'ngu vãi', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'ngu như bò', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'thằng điên', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'con điên', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'thằng đần', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'đồ đần', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'đồ rẻ rách', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'con phò', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'điếm', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'asshole', severity: 'flag', category: 'insult', form: 'bare' },
+  { term: 'dick', severity: 'flag', category: 'insult', form: 'bare' },
   { term: 'idiot', severity: 'flag', category: 'insult', form: 'bare' },
   { term: 'stupid', severity: 'flag', category: 'insult', form: 'bare' },
 ];
@@ -169,18 +230,55 @@ export function normaliseBare(text: string): string {
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+export interface CompiledTerm extends Term {
+  re: RegExp;
+}
+
 // Whole words only: "vl" must not fire inside "vlog", nor "dm" inside "admin".
-const compiled = TERMS.map((t) => ({
+const wholeWord = (term: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${escape(term)}(?![\\p{L}\\p{N}])`, 'u');
+
+const compiled: CompiledTerm[] = TERMS.map((t) => ({
   ...t,
-  re: new RegExp(`(?<![\\p{L}\\p{N}])${escape(t.term)}(?![\\p{L}\\p{N}])`, 'u'),
+  re: wholeWord(t.term),
 }));
 
-/** Every listed term found in the text, most severe first. */
-export function scanText(text: string): FilterHit[] {
+/**
+ * A term an admin typed, ready for scanText. It is normalised like the text
+ * it is matched against. Typed with Vietnamese marks it matches only that
+ * spelling ("lồn", not "lon"); typed without marks it matches every spelling
+ * ("vai" also catches "vãi" and "vài"), so a bare term should be one that
+ * means nothing harmless. Null when nothing is left to match.
+ */
+export function compileTerm(
+  raw: string,
+  severity: Severity,
+): CompiledTerm | null {
+  const marked = normaliseMarked(raw);
+  if (!marked) return null;
+  const bare = normaliseBare(raw);
+  const form = bare === marked ? 'bare' : 'marked';
+  return {
+    term: raw.trim(),
+    severity,
+    category: 'custom',
+    form,
+    re: wholeWord(form === 'bare' ? bare : marked),
+  };
+}
+
+/**
+ * Every listed term found in the text, most severe first. `extra` adds the
+ * admins' own terms (see compileTerm).
+ */
+export function scanText(
+  text: string,
+  extra: readonly CompiledTerm[] = [],
+): FilterHit[] {
   const marked = normaliseMarked(text);
   const bare = normaliseBare(text);
   const hits: FilterHit[] = [];
-  for (const t of compiled) {
+  for (const t of [...compiled, ...extra]) {
     if (t.re.test(t.form === 'marked' ? marked : bare)) {
       hits.push({ term: t.term, severity: t.severity, category: t.category });
     }

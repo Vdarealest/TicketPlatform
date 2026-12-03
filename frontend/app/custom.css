@@ -8058,3 +8058,77 @@ button.tsp-error__link {
 .tsp-timeup__box h2 { margin: 0; font-size: 19px; font-weight: 800; }
 .tsp-timeup__box p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
 .tsp-timeup__box .tsp-reserve-btn { width: 100%; margin-top: 8px; background: #e02020; }
+
+/* ── Admin: review queue / banned words (app/admin/reviews) ── */
+.adm-bw-tabs {
+  display: flex;
+  gap: 4px;
+  margin: -4px 0 20px;
+  border-bottom: 1px solid var(--border-primary);
+}
+.adm-bw-tab {
+  padding: 9px 14px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.adm-bw-tab:hover { color: var(--text-primary); }
+.adm-bw-tab--on { color: #e02020; border-bottom-color: #e02020; }
+.adm-bw-notice {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(22, 163, 74, 0.1);
+  color: #15803d;
+  font-size: 13.5px;
+}
+[data-theme="dark"] .adm-bw-notice { color: #4ade80; }
+.adm-bw-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+@media (max-width: 900px) {
+  .adm-bw-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.adm-bw-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--border-primary);
+  border-radius: 14px;
+  background: var(--surface-primary);
+}
+.adm-bw-card h2, .adm-bw-listhead h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.adm-bw-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-tertiary); }
+.adm-bw-input { width: 100%; height: auto; min-height: 96px; resize: vertical; font-family: inherit; line-height: 1.5; }
+textarea.adm-bw-input[rows="6"] { min-height: 150px; }
+.adm-bw-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.adm-bw-sev {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.adm-bw-sev select { width: auto; }
+.adm-bw-result { display: flex; flex-wrap: wrap; gap: 6px; }
+.adm-bw-listhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.adm-bw-listhead input { max-width: 240px; }

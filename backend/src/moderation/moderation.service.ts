@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { scanText } from './word-filter';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { FilterHit, scanText } from './word-filter';
+import { BannedWordsService } from './banned-words.service';
 
 export type Verdict = 'allow' | 'flag' | 'block';
 
@@ -65,7 +66,8 @@ interface OpenAiResponse {
  * Screens review text before it is shown.
  *
  * 1. The offline word list (word-filter.ts) always runs, so moderation works
- *    with no external service at all.
+ *    with no external service at all, together with the words admins added
+ *    on the admin page (BannedWordsService).
  * 2. Perspective API (Google Jigsaw) scores the text when PERSPECTIVE_API_KEY
  *    is set. It does not support Vietnamese: it answers 400
  *    LANGUAGE_NOT_SUPPORTED_BY_ATTRIBUTE, which is expected, not an error.
@@ -82,16 +84,16 @@ interface OpenAiResponse {
 export class ModerationService {
   private readonly logger = new Logger(ModerationService.name);
 
+  constructor(@Optional() private readonly words?: BannedWordsService) {}
+
+  /** The word lists alone (built-in and the admins'), no AI. */
+  async assessWords(text: string): Promise<ModerationResult> {
+    const extra = this.words ? await this.words.compiled() : [];
+    return fromHits(scanText(text, extra));
+  }
+
   async assess(text: string): Promise<ModerationResult> {
-    const hits = scanText(text);
-    const fromWords: ModerationResult = hits.length
-      ? {
-          verdict: hits[0].severity,
-          reason: `wordlist:${hits[0].category}:${hits[0].term}`,
-          toxicity: null,
-          source: 'wordlist',
-        }
-      : { verdict: 'allow', reason: null, toxicity: null, source: 'none' };
+    const fromWords = await this.assessWords(text);
 
     // Already blocked: nothing an AI says can make it stricter.
     if (fromWords.verdict === 'block') return fromWords;
@@ -195,6 +197,17 @@ export class ModerationService {
       return null;
     }
   }
+}
+
+function fromHits(hits: FilterHit[]): ModerationResult {
+  return hits.length
+    ? {
+        verdict: hits[0].severity,
+        reason: `wordlist:${hits[0].category}:${hits[0].term}`,
+        toxicity: null,
+        source: 'wordlist',
+      }
+    : { verdict: 'allow', reason: null, toxicity: null, source: 'none' };
 }
 
 /** Turns provider scores into a verdict using its thresholds. */

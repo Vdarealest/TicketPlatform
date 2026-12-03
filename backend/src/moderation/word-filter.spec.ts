@@ -1,4 +1,11 @@
-import { normaliseBare, normaliseMarked, scanText } from './word-filter';
+import {
+  compileTerm,
+  CompiledTerm,
+  normaliseBare,
+  normaliseMarked,
+  scanText,
+} from './word-filter';
+import { splitTerms } from './banned-words.service';
 
 const worst = (text: string) => scanText(text)[0]?.severity ?? 'clean';
 
@@ -33,6 +40,12 @@ describe('word filter', () => {
       'tao giết mày',
       'what the fuck',
       'fuuuuck this',
+      'ditme ban to chuc',
+      'djt mẹ',
+      'vãi lìn',
+      'loz',
+      'fucking awful',
+      'f*ck',
     ])('%s', (text) => {
       expect(worst(text)).toBe('block');
     });
@@ -46,6 +59,15 @@ describe('word filter', () => {
       'ban tổ chức óc chó',
       'thằng ngu nào sắp xếp vậy',
       'this was shit',
+      'đkm show dở',
+      'dcmm',
+      'cđm ban tổ chức',
+      'clm xếp hàng',
+      'như cứt',
+      'thằng chó bảo vệ',
+      'óc lợn',
+      'tổ sư',
+      'wtf',
     ])('%s', (text) => {
       expect(worst(text)).toBe('flag');
     });
@@ -64,8 +86,49 @@ describe('word filter', () => {
       '100 người chen ở cổng B',
       'Ngu Thanh Tam rất đáng nghe', // a name, not "ngu" the insult
       'Great show, would bake a cake for the band',
+      'Ban tổ chức lừa đảo, không hoàn tiền', // a complaint, not abuse
+      'Con chó nhà mình cũng thích nghe nhạc này', // a real dog
+      'lol vui quá',
+      'Mua nước 500 ml giá 30k',
     ])('%s', (text) => {
       expect(worst(text)).toBe('clean');
+    });
+  });
+
+  describe("admins' own words", () => {
+    const extra = (...terms: [string, 'block' | 'flag'][]) =>
+      terms
+        .map(([t, sev]) => compileTerm(t, sev))
+        .filter((t): t is CompiledTerm => t !== null);
+
+    it('matches a marked term only as spelled', () => {
+      const words = extra(['vãi', 'flag']);
+      expect(scanText('hay vãi', words)[0]).toMatchObject({
+        term: 'vãi',
+        category: 'custom',
+        severity: 'flag',
+      });
+      expect(scanText('mua vài vé', words)).toEqual([]);
+    });
+
+    it('matches a bare term in every spelling, and undoes evasions', () => {
+      const words = extra(['xao lon', 'block']);
+      expect(scanText('đồ xạo l.ồ.n', words)[0]?.severity).toBe('block');
+      expect(scanText('XAOOO LON', words)[0]?.severity).toBe('block');
+    });
+
+    it('keeps to whole words', () => {
+      expect(scanText('admin trả lời nhanh', extra(['min', 'flag']))).toEqual(
+        [],
+      );
+    });
+
+    it('splits a pasted list or file', () => {
+      expect(splitTerms('# comment\nVÃI ,  lồn;\r\n\n  ngu  ngốc \n')).toEqual([
+        'vãi',
+        'lồn',
+        'ngu ngốc',
+      ]);
     });
   });
 });

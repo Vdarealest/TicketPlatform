@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import api, { apiErrorMessage } from '@/lib/api';
 import { useTranslation, fmt, type TranslationKey } from '@/lib/i18n';
+import ReviewTabs from './ReviewTabs';
 
 type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
@@ -44,6 +45,7 @@ const CATEGORY_KEY: Record<string, TranslationKey> = {
   sexual: 'ad_rv_cat_sexual',
   profanity: 'ad_rv_cat_profanity',
   insult: 'ad_rv_cat_insult',
+  custom: 'ad_rv_cat_custom',
 };
 
 /**
@@ -110,6 +112,8 @@ export default function AdminReviews() {
         </div>
         <span style={{ fontSize: 13, color: '#9ea5ad' }}>{fmt(t.ad_rv_count, { n: reviews.length })}</span>
       </div>
+
+      <ReviewTabs />
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 20, flexWrap: 'wrap' }}>
         {FILTERS.map((f) => (

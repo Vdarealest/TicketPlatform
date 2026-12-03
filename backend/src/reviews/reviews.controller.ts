@@ -44,6 +44,13 @@ export class ReviewsController {
     return this.reviewsService.countPending();
   }
 
+  /** Check every shown or waiting review again, after words were added. */
+  @Post('admin/rescan')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  rescan() {
+    return this.reviewsService.rescan();
+  }
+
   @Patch('admin/:id')
   @UseGuards(JwtAuthGuard, AdminGuard)
   setStatus(

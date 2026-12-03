@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 
 import { Review, ReviewStatus } from './entities/review.entity';
 import { Event } from '../events/entities/event.entity';
@@ -259,6 +259,37 @@ export class ReviewsService {
     review.status = status;
     await this.reviewRepository.save(review);
     return { id: review.id, status: review.status };
+  }
+
+  /**
+   * Runs the word lists again over every review still on show or waiting,
+   * after an admin added words: a hit that would now be refused is rejected,
+   * one that would be held goes back to the queue. A review an admin already
+   * approved for the same reason is left alone.
+   */
+  async rescan() {
+    const rows = await this.reviewRepository.find({
+      where: { status: In(['APPROVED', 'PENDING'] as ReviewStatus[]) },
+    });
+    let rejected = 0;
+    let held = 0;
+    for (const r of rows) {
+      const check = await this.moderation.assessWords(r.comment ?? '');
+      if (check.verdict === 'allow') continue;
+      if (check.verdict === 'block') {
+        r.status = 'REJECTED';
+        rejected++;
+      } else if (r.status === 'APPROVED') {
+        if (r.moderationReason === check.reason) continue;
+        r.status = 'PENDING';
+        held++;
+      } else if (r.moderationReason === check.reason) {
+        continue;
+      }
+      r.moderationReason = check.reason;
+      await this.reviewRepository.save(r);
+    }
+    return { checked: rows.length, rejected, held };
   }
 
   async countPending() {
