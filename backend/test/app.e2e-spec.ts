@@ -358,6 +358,18 @@ describe('Vietix API (e2e)', () => {
         .expect(400);
       expect(refused.body.message).toContain('"VIP"');
 
+      // An old hold that expired still points at a seat: it must not
+      // stop the seats being made again.
+      const [oldSeat] = await db.query(
+        `SELECT id FROM seat WHERE "ticketId" = $1 LIMIT 1`,
+        [standard.id],
+      );
+      const [expired] = await db.query(
+        `INSERT INTO reservation ("ticketId", "seatId", status, "expiresAt", "guestEmail")
+         VALUES ($1, $2, 'EXPIRED', now(), 'old@example.com') RETURNING id`,
+        [standard.id, oldSeat.id],
+      );
+
       const layout = layoutRes.body.layout;
       const saved = await api()
         .put(`/admin/events/${eventId}/seat-layout`)
@@ -383,6 +395,11 @@ describe('Vietix API (e2e)', () => {
         })
         .expect(200);
       expect(saved.body.message).toContain('31');
+      const [kept] = await db.query(
+        `SELECT status, "seatId" FROM reservation WHERE id = $1`,
+        [expired.id],
+      );
+      expect(kept).toEqual({ status: 'EXPIRED', seatId: null });
 
       const after = (
         await api()

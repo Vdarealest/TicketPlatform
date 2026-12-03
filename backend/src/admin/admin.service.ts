@@ -1210,6 +1210,15 @@ export class AdminService {
       .filter((t) => t.seating !== 'GENERAL')
       .map((t) => t.id);
     if (seatedIds.length) {
+      // Holds that expired or were cancelled still point at their old
+      // seat; they let go of it so it can be removed. (Live holds and
+      // sales were refused before we got here.)
+      await m.query(
+        `UPDATE reservation SET "seatId" = NULL
+         WHERE status IN ('EXPIRED', 'CANCELLED')
+           AND "seatId" IN (SELECT id FROM seat WHERE "ticketId" = ANY($1))`,
+        [seatedIds],
+      );
       await m.delete(Seat, { ticket: { id: In(seatedIds) } });
     }
     const counts = new Map<number, number>();
