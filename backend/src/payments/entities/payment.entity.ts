@@ -52,6 +52,31 @@ export class Payment {
   @ManyToOne(() => User, { nullable: true })
   user: User | null;
 
+  // ── Refund (status REFUND_REQUIRED / REFUNDED) ─────────────────────────
+  /** When the buyer was emailed that their money will come back. */
+  @Column({ type: 'timestamp', nullable: true })
+  refundNotifiedAt: Date | null;
+
+  /**
+   * VietQR only: hash of the one-time link the buyer uses to give the
+   * account to refund to. Cleared once they have.
+   */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  refundTokenHash: string | null;
+
+  /** The buyer's account for a VietQR refund: Napas BIN, number, holder. */
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  refundBankBin: string | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  refundAccountNo: string | null;
+
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  refundAccountName: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  refundInfoAt: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

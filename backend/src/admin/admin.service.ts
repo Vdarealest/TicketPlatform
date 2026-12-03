@@ -16,6 +16,7 @@ import { Reservation } from '../reservations/entities/reservation.entity';
 import { Venue } from '../venues/venue.entity';
 import { Review } from '../reviews/entities/review.entity';
 import { Payment } from '../payments/entities/payment.entity';
+import { bankName, refundDue, refundQrUrl } from '../payments/refunds';
 import type { LayoutSection, SeatLayout } from '../venues/seat-layout';
 
 @Injectable()
@@ -784,25 +785,50 @@ export class AdminService {
       const items = p.reservationIds
         .map((id) => byId.get(Number(id)))
         .filter((r): r is Reservation => !!r);
-      // "CONFIRMED:1/2" from settlePaid: how many of the tickets were booked.
-      const m = /^CONFIRMED:(\d+)\/(\d+)$/.exec(p.responseCode ?? '');
+      const tickets = items.map((r) => ({
+        id: r.id,
+        status: r.status,
+        event: r.ticket?.event?.title ?? null,
+        type: r.ticket?.type ?? null,
+        seat: r.seat?.label ?? null,
+        price: Number(r.ticket?.price ?? 0),
+      }));
+      const { due, booked } = refundDue(
+        Number(p.amount),
+        p.responseCode,
+        tickets,
+      );
+      // VietQR: where to send it, once the buyer has said (refund email).
+      const account =
+        p.refundBankBin && p.refundAccountNo && p.refundAccountName
+          ? {
+              bankBin: p.refundBankBin,
+              bank: bankName(p.refundBankBin),
+              accountNo: p.refundAccountNo,
+              accountName: p.refundAccountName,
+              givenAt: p.refundInfoAt,
+              qrUrl: refundQrUrl({
+                bin: p.refundBankBin,
+                accountNo: p.refundAccountNo,
+                accountName: p.refundAccountName,
+                amount: due,
+                orderId: p.orderId,
+              }),
+            }
+          : null;
       return {
         id: p.id,
         orderId: p.orderId,
         provider: p.provider,
         amount: Number(p.amount),
+        due,
         status: p.status,
         transactionNo: p.vnpTransactionNo || null,
         email: p.user?.email ?? items[0]?.guestEmail ?? null,
-        booked: m ? Number(m[1]) : null,
-        tickets: items.map((r) => ({
-          id: r.id,
-          status: r.status,
-          event: r.ticket?.event?.title ?? null,
-          type: r.ticket?.type ?? null,
-          seat: r.seat?.label ?? null,
-          price: Number(r.ticket?.price ?? 0),
-        })),
+        booked,
+        tickets,
+        notifiedAt: p.refundNotifiedAt,
+        account,
         createdAt: p.createdAt,
         updatedAt: p.updatedAt,
       };

@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
+import { hashRefundToken } from './refunds';
 
 type Row = Record<string, any>;
 
@@ -41,6 +42,7 @@ function setup() {
     sendTicketConfirmation: jest.fn(
       async (_data: { to: string; tickets: unknown[] }) => undefined,
     ),
+    sendRefundNotice: jest.fn(async (_data: Row) => undefined),
   };
   const service = new PaymentsService(
     reservationRepo as any,
@@ -778,10 +780,143 @@ describe('PaymentsService', () => {
       reservationRepo.find.mockResolvedValue([ok, lost]);
 
       await service.recoverStuck();
-      expect(paymentRepo.update).toHaveBeenLastCalledWith(
+      expect(paymentRepo.update).toHaveBeenCalledWith(
         { id: 9, status: 'PROCESSING' },
         { status: 'REFUND_REQUIRED', responseCode: 'CONFIRMED:1/2' },
       );
+    });
+  });
+  describe('telling the buyer about a refund', () => {
+    const flagged = (over: Row = {}) =>
+      pendingPayment({
+        id: 7,
+        status: 'REFUND_REQUIRED',
+        responseCode: 'CONFIRMED:1/2',
+        reservationIds: [1, 2],
+        ...over,
+      });
+
+    it('emails how much comes back; card and wallet payments need no account', async () => {
+      const { service, reservationRepo, paymentRepo, mail } = setup();
+      reservationRepo.find.mockResolvedValue([
+        holdReservation(1, { status: 'CONFIRMED' }),
+        holdReservation(2, { status: 'EXPIRED' }),
+      ]);
+
+      expect(await service.notifyRefund(flagged() as any)).toBeNull();
+
+      const sent = mail.sendRefundNotice.mock.calls[0][0];
+      expect(sent).toMatchObject({
+        to: 'buyer@example.com',
+        orderId: 'VTX1',
+        due: 100000,
+        paid: 200000,
+        partly: true,
+        lostTickets: ['VIP · A2'],
+      });
+      expect(sent.accountLink).toBeUndefined();
+      expect(paymentRepo.update).toHaveBeenCalledWith(7, {
+        refundNotifiedAt: expect.any(Date),
+      });
+    });
+
+    it('gives a VietQR buyer a one-time link, storing only its hash', async () => {
+      const { service, reservationRepo, paymentRepo, mail } = setup();
+      reservationRepo.find.mockResolvedValue([
+        holdReservation(1, {
+          status: 'EXPIRED',
+          user: null,
+          guestEmail: 'g@example.com',
+        }),
+      ]);
+      const token = await service.notifyRefund(
+        flagged({
+          provider: 'VIETQR',
+          user: null,
+          reservationIds: [1],
+          amount: 100000,
+          responseCode: 'CONFIRMED:0/1',
+        }) as any,
+      );
+
+      expect(token).toMatch(/^[0-9a-f]{48}$/);
+      expect(mail.sendRefundNotice.mock.calls[0][0]).toMatchObject({
+        to: 'g@example.com',
+        due: 100000,
+        accountLink: expect.stringContaining(`/refund/${token}`),
+      });
+      expect(paymentRepo.update).toHaveBeenCalledWith(7, {
+        refundNotifiedAt: expect.any(Date),
+        refundTokenHash: hashRefundToken(token!),
+      });
+    });
+
+    it('sends no new link once the VietQR buyer has given an account', async () => {
+      const { service, reservationRepo, paymentRepo, mail } = setup();
+      reservationRepo.find.mockResolvedValue([
+        holdReservation(1, { status: 'EXPIRED' }),
+      ]);
+      const token = await service.notifyRefund(
+        flagged({
+          provider: 'VIETQR',
+          reservationIds: [1],
+          responseCode: 'CONFIRMED:0/1',
+          refundInfoAt: new Date(),
+        }) as any,
+      );
+
+      expect(token).toBeNull();
+      expect(
+        mail.sendRefundNotice.mock.calls[0][0].accountLink,
+      ).toBeUndefined();
+      expect(paymentRepo.update).toHaveBeenCalledWith(7, {
+        refundNotifiedAt: expect.any(Date),
+      });
+    });
+
+    it('takes the account once, normalised, and refuses bad input', async () => {
+      const { service, paymentRepo } = setup();
+      paymentRepo.findOne.mockResolvedValue(
+        flagged({ provider: 'VIETQR', refundTokenHash: hashRefundToken('t') }),
+      );
+
+      await expect(
+        service.submitRefundAccount('t', {
+          bankBin: '000000',
+          accountNo: '0123456789',
+          accountName: 'A B',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        service.submitRefundAccount('t', {
+          bankBin: '970436',
+          accountNo: '12ab',
+          accountName: 'A B',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const res = await service.submitRefundAccount('t', {
+        bankBin: '970436',
+        accountNo: '0123 456 789',
+        accountName: 'Trần Gia Đức',
+      });
+      expect(res.accountName).toBe('TRAN GIA DUC');
+      expect(paymentRepo.update).toHaveBeenCalledWith(
+        { id: 7, refundTokenHash: hashRefundToken('t') },
+        expect.objectContaining({
+          refundBankBin: '970436',
+          refundAccountNo: '0123456789',
+          refundTokenHash: null,
+        }),
+      );
+    });
+
+    it('refuses a link that was used or never existed', async () => {
+      const { service, paymentRepo } = setup();
+      paymentRepo.findOne.mockResolvedValue(null);
+      await expect(service.getRefundRequest('nope')).rejects.toMatchObject({
+        status: 410,
+      });
     });
   });
 });

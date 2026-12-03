@@ -1,5 +1,6 @@
 import * as bcrypt from 'bcrypt';
 import dataSource from '../data-source';
+import { hashRefundToken, newRefundToken } from '../payments/refunds';
 
 /**
  * Test accounts and events for trying the site by hand (the manual test
@@ -111,15 +112,17 @@ const REFUND_STOCK = 20;
 /**
  * Payments for the admin "Refunds due" tab (Admin > Orders), one per case
  * settlePaid can produce, plus one already refunded:
- *  1. paid after the hold ran out: nothing booked, refund all;
+ *  1. VietQR paid after the hold ran out, waiting for the buyer's account:
+ *     its one-time link is returned, to try the buyer's page;
  *  2. two tickets, only one still held when the money came: refund one;
  *  3. paid twice (a guest switched method and paid both): the first payment
  *     booked the ticket, the second must go back in full;
- *  4. already refunded: shows under "Refunded".
+ *  4. VietQR with the account already given: the admin sees the QR;
+ *  5. already refunded: shows under "Refunded".
  * They sit on their own tier of the standing-ticket event, whose stock is
  * set to match the tickets they confirm.
  */
-async function seedRefunds(eventId: number, users: number[]) {
+async function seedRefunds(eventId: number, users: number[]): Promise<string> {
   await dataSource.query(`DELETE FROM payment WHERE "orderId" LIKE $1`, [
     `${REFUND_PREFIX}%`,
   ]);
@@ -173,10 +176,22 @@ async function seedRefunds(eventId: number, users: number[]) {
     responseCode: string,
     userId: number | null,
     minutesAgo: number,
+    refund: {
+      tokenHash?: string;
+      bin?: string;
+      accountNo?: string;
+      accountName?: string;
+    } = {},
   ) => {
+    // Flagged payments were emailed 20 minutes after paying; a given
+    // account came 20 minutes after that.
     await dataSource.query(
-      `INSERT INTO payment ("orderId", provider, amount, status, "reservationIds", "responseCode", "vnpTransactionNo", "userId", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() - make_interval(mins => $9), now() - make_interval(mins => $9 - 20))`,
+      `INSERT INTO payment ("orderId", provider, amount, status, "reservationIds", "responseCode", "vnpTransactionNo", "userId", "createdAt", "updatedAt",
+                            "refundNotifiedAt", "refundTokenHash", "refundBankBin", "refundAccountNo", "refundAccountName", "refundInfoAt")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() - make_interval(mins => $9), now() - make_interval(mins => $9 - 20),
+               CASE WHEN $4::varchar = 'SUCCESS' THEN NULL ELSE now() - make_interval(mins => $9 - 20) END,
+               $10, $11, $12, $13,
+               CASE WHEN $11::varchar IS NULL THEN NULL ELSE now() - make_interval(mins => $9 - 40) END)`,
       [
         `${REFUND_PREFIX}${suffix}`,
         provider,
@@ -187,6 +202,10 @@ async function seedRefunds(eventId: number, users: number[]) {
         `${Math.floor(10_000_000 + Math.random() * 89_999_999)}`,
         userId,
         minutesAgo,
+        refund.tokenHash ?? null,
+        refund.bin ?? null,
+        refund.accountNo ?? null,
+        refund.accountName ?? null,
       ],
     );
   };
@@ -194,16 +213,18 @@ async function seedRefunds(eventId: number, users: number[]) {
   const [user1, user2] = users;
   const guest = 'khach.tra.hai.lan@example.com';
 
-  // 1. Paid too late.
+  // 1. VietQR paid too late; the buyer has not given an account yet.
+  const token = newRefundToken();
   const late = await hold('EXPIRED', { userId: user1 }, 180);
   await pay(
     'LATE0001',
-    'VNPAY',
+    'VIETQR',
     [late],
     'REFUND_REQUIRED',
     'CONFIRMED:0/1',
     user1,
     150,
+    { tokenHash: hashRefundToken(token) },
   );
 
   // 2. One of two tickets lost.
@@ -232,7 +253,24 @@ async function seedRefunds(eventId: number, users: number[]) {
     75,
   );
 
-  // 4. Refunded already.
+  // 4. VietQR, account given: the admin scans the QR to send it back.
+  const given = await hold(
+    'EXPIRED',
+    { guestEmail: 'khach.vietqr@example.com' },
+    70,
+  );
+  await pay(
+    'QRACCT01',
+    'VIETQR',
+    [given],
+    'REFUND_REQUIRED',
+    'CONFIRMED:0/1',
+    null,
+    60,
+    { bin: '970436', accountNo: '0123456789', accountName: 'NGUYEN VAN A' },
+  );
+
+  // 5. Refunded already.
   const done = await hold('EXPIRED', { userId: user1 }, 60 * 24 * 2);
   await pay(
     'DONE0001',
@@ -249,6 +287,8 @@ async function seedRefunds(eventId: number, users: number[]) {
     tier.id,
     REFUND_STOCK - 2,
   ]);
+  const frontend = process.env.FRONTEND_URL || 'http://localhost:3001';
+  return `${frontend}/refund/${token}`;
 }
 
 async function main() {
@@ -305,7 +345,7 @@ async function main() {
       `DELETE FROM reservation WHERE "ticketId" = $1 AND status = 'HOLD'`,
       [gaTicket],
     );
-    await seedRefunds(gaId, [
+    const refundLink = await seedRefunds(gaId, [
       ids['tester.user@vietix.test'],
       ids['tester.user2@vietix.test'],
     ]);
@@ -317,8 +357,9 @@ async function main() {
     console.log(`\n  Ended event (for reviews):   /events/${pastId}`);
     console.log(`  Standing-ticket event:       /events/${gaId}`);
     console.log(
-      '  Refunds (Admin > Orders > Refunds due): 3 to refund, 1 refunded',
+      '  Refunds (Admin > Orders > Refunds due): 4 to refund, 1 refunded',
     );
+    console.log(`  Buyer's refund page (VietQR, works once): ${refundLink}`);
   } finally {
     await dataSource.destroy();
   }

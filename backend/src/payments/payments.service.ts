@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  GoneException,
   ForbiddenException,
   Logger,
   OnModuleDestroy,
@@ -9,6 +10,13 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { signaturesMatch } from './signature.util';
+import {
+  REFUND_BANKS,
+  hashRefundToken,
+  newRefundToken,
+  normaliseAccountName,
+  refundDue,
+} from './refunds';
 
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, LessThan } from 'typeorm';
@@ -115,12 +123,170 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         this.logger.warn(
           `Recovered ${payment.provider} ${payment.orderId} stuck in PROCESSING: ${done ? 'SUCCESS' : 'REFUND_REQUIRED'}`,
         );
+        if (!done) {
+          payment.status = 'REFUND_REQUIRED';
+          payment.responseCode = `CONFIRMED:${confirmed}/${ids.length}`;
+          this.notifyRefundLater(payment);
+        }
       }
       return stuck.length;
     } catch (err) {
       this.logger.error('Recovering stuck payments failed', err as Error);
       return 0;
     }
+  }
+
+  // ── Refunds ───────────────────────────────────────────────────────────────
+
+  /** Not awaited by the payment flow; a failure is logged, never thrown. */
+  private notifyRefundLater(payment: Payment) {
+    this.notifyRefund(payment).catch((err) =>
+      this.logger.error(
+        `Refund email for ${payment.orderId} failed`,
+        err as Error,
+      ),
+    );
+  }
+
+  /**
+   * Emails the buyer that (part of) their money comes back, how much, and
+   * when. A VietQR payment gets a one-time link to give the account to
+   * send it to; its raw token is returned (only its hash is stored).
+   */
+  async notifyRefund(payment: Payment): Promise<string | null> {
+    const ids = payment.reservationIds.map(Number);
+    const reservations = await this.reservationRepository.find({
+      where: { id: In(ids) },
+      relations: ['ticket', 'ticket.event', 'seat', 'user'],
+    });
+    const to =
+      payment.user?.email ??
+      reservations.find((r) => r.user?.email)?.user?.email ??
+      reservations.find((r) => r.guestEmail)?.guestEmail;
+    if (!to) {
+      this.logger.warn(`Refund ${payment.orderId}: no email to notify`);
+      return null;
+    }
+
+    const { due, booked } = refundDue(
+      Number(payment.amount),
+      payment.responseCode,
+      reservations.map((r) => ({ status: r.status, price: r.ticket.price })),
+    );
+    const lost = booked
+      ? reservations.filter((r) => r.status !== 'CONFIRMED')
+      : reservations;
+    const viaQr = payment.provider === 'VIETQR';
+    // Once the buyer has given an account, no new link: a resent email
+    // must not let anyone replace it.
+    const token = viaQr && !payment.refundInfoAt ? newRefundToken() : null;
+
+    await this.paymentRepository.update(payment.id, {
+      refundNotifiedAt: new Date(),
+      ...(token ? { refundTokenHash: hashRefundToken(token) } : {}),
+    });
+
+    const frontend = process.env.FRONTEND_URL || 'http://localhost:3001';
+    await this.mailService.sendRefundNotice({
+      to,
+      orderId: payment.orderId,
+      provider: payment.provider,
+      eventTitle: reservations[0]?.ticket?.event?.title ?? 'Sự kiện',
+      lostTickets: lost.map(
+        (r) => `${r.ticket?.type ?? 'Vé'}${r.seat ? ` · ${r.seat.label}` : ''}`,
+      ),
+      due,
+      paid: Number(payment.amount),
+      partly: !!booked,
+      eta: token
+        ? 'trong 3 ngày làm việc kể từ khi bạn gửi số tài khoản'
+        : viaQr
+          ? 'trong 3 ngày làm việc, về tài khoản bạn đã gửi'
+          : 'thường từ 3 đến 7 ngày làm việc, tuỳ ngân hàng hoặc ví',
+      accountLink: token ? `${frontend}/refund/${token}` : undefined,
+    });
+    return token;
+  }
+
+  /** For the admin: email the buyer again, awaiting the send. */
+  async resendRefundNotice(paymentId: number) {
+    const payment = await this.paymentRepository.findOne({
+      where: { id: paymentId, status: 'REFUND_REQUIRED' },
+      relations: ['user'],
+    });
+    if (!payment) {
+      throw new NotFoundException('Không có khoản cần hoàn tiền này.');
+    }
+    await this.notifyRefund(payment);
+    return { message: 'Đã gửi lại email cho khách.' };
+  }
+
+  private async findByRefundToken(token: string) {
+    const payment = await this.paymentRepository.findOne({
+      where: {
+        refundTokenHash: hashRefundToken(token),
+        status: 'REFUND_REQUIRED',
+      },
+    });
+    if (!payment) {
+      throw new GoneException(
+        'Liên kết không hợp lệ, đã được sử dụng hoặc khoản này đã được hoàn.',
+      );
+    }
+    return payment;
+  }
+
+  /** What the buyer's refund page shows before they give an account. */
+  async getRefundRequest(token: string) {
+    const payment = await this.findByRefundToken(token);
+    const reservations = await this.reservationRepository.find({
+      where: { id: In(payment.reservationIds.map(Number)) },
+      relations: ['ticket', 'ticket.event'],
+    });
+    const { due } = refundDue(
+      Number(payment.amount),
+      payment.responseCode,
+      reservations.map((r) => ({ status: r.status, price: r.ticket.price })),
+    );
+    return {
+      orderId: payment.orderId,
+      due,
+      eventTitle: reservations[0]?.ticket?.event?.title ?? null,
+      banks: REFUND_BANKS,
+    };
+  }
+
+  /** The buyer's account for a VietQR refund. The link then stops working. */
+  async submitRefundAccount(
+    token: string,
+    body: { bankBin: string; accountNo: string; accountName: string },
+  ) {
+    const payment = await this.findByRefundToken(token);
+    if (!REFUND_BANKS.some((b) => b.bin === body.bankBin)) {
+      throw new BadRequestException('Vui lòng chọn ngân hàng.');
+    }
+    const accountNo = body.accountNo.replace(/[\s.-]/g, '');
+    if (!/^\d{6,19}$/.test(accountNo)) {
+      throw new BadRequestException('Số tài khoản gồm 6 đến 19 chữ số.');
+    }
+    const accountName = normaliseAccountName(body.accountName);
+    if (!accountName) {
+      throw new BadRequestException('Vui lòng nhập tên chủ tài khoản.');
+    }
+    const saved = await this.paymentRepository.update(
+      { id: payment.id, refundTokenHash: payment.refundTokenHash! },
+      {
+        refundBankBin: body.bankBin,
+        refundAccountNo: accountNo,
+        refundAccountName: accountName,
+        refundInfoAt: new Date(),
+        refundTokenHash: null,
+      },
+    );
+    if (!saved.affected) {
+      throw new GoneException('Liên kết đã được sử dụng.');
+    }
+    return { orderId: payment.orderId, accountName };
   }
 
   private generateConfirmationCode(): string {
@@ -649,6 +815,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       );
     }
     await this.paymentRepository.save(payment);
+    if (payment.status === 'REFUND_REQUIRED') this.notifyRefundLater(payment);
     return payment.status as 'SUCCESS' | 'REFUND_REQUIRED';
   }
 

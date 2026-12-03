@@ -4580,6 +4580,7 @@ button.tsp-error__link {
   border: 1px solid rgba(228,228,231,0.6);
   box-shadow: 0 1px 3px rgba(0,0,0,0.03);
   overflow: hidden;
+  overflow-x: auto;
 }
 
 .admin-table {
@@ -5556,6 +5557,8 @@ button.tsp-error__link {
 
 .adm-main {
   flex: 1;
+  /* A wide table scrolls inside its card instead of widening the page. */
+  min-width: 0;
   margin-left: 230px;
   padding: 28px 36px 48px;
   min-height: 100dvh;
@@ -8291,5 +8294,77 @@ textarea.adm-bw-input[rows="6"] { min-height: 150px; }
   color: #e02020;
   font-size: 13px;
 }
-.adm-rf-tickets { max-width: 340px; }
+.adm-rf-tickets { max-width: 300px; }
+.adm-rf-email { font-size: 13px; margin-top: 4px; word-break: break-all; }
 .adm-rf-tickets .adm-rf-sub { white-space: normal; }
+
+/* ── Refund account page (/refund/[token]) ─────────────────────────────── */
+.lp-input.rf-input,
+.lp-input.rf-select { padding: 0 14px; }
+.rf-select { appearance: auto; cursor: pointer; }
+.rf-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8a8f98;
+}
+.rf-summary {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 20px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #f5f6f8;
+  font-size: 13px;
+}
+.rf-summary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rf-summary span { color: #6b7280; flex-shrink: 0; }
+.rf-summary strong { text-align: right; color: #111; }
+.rf-summary__due { color: #e02020 !important; font-size: 16px; }
+[data-theme="dark"] .rf-summary { background: rgba(255, 255, 255, 0.06); }
+[data-theme="dark"] .rf-summary strong { color: #f4f4f5; }
+
+/* Admin refunds: where a VietQR refund goes */
+.adm-rf-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 210px;
+}
+.adm-rf-account img {
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+  background: #fff;
+  cursor: zoom-in;
+}
+.adm-rf-account__text { font-size: 12.5px; line-height: 1.5; white-space: nowrap; }
+.adm-rf-account__text strong { display: block; }
+.adm-rf-wait { font-size: 12px; color: #b45309; }
+.adm-rf-qr-big {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  cursor: zoom-out;
+}
+.adm-rf-qr-big img {
+  width: min(380px, 90vw);
+  border-radius: 12px;
+  background: #fff;
+}
+.adm-rf-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.adm-rf-info {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.1);
+  color: #047857;
+  font-size: 13px;
+}

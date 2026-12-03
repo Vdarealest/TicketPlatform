@@ -20,7 +20,18 @@ interface Refund {
   orderId: string;
   provider: string;
   amount: number;
+  /** What goes back to the buyer (worked out on the server). */
+  due: number;
   status: 'REFUND_REQUIRED' | 'REFUNDED';
+  /** When the buyer was emailed about it; null if not (yet). */
+  notifiedAt: string | null;
+  /** VietQR: the account the buyer gave, with a QR to pay into it. */
+  account: {
+    bank: string;
+    accountNo: string;
+    accountName: string;
+    qrUrl: string;
+  } | null;
   transactionNo: string | null;
   email: string | null;
   /** How many of the tickets were booked after all (null: unknown). */
@@ -32,15 +43,18 @@ interface Refund {
 
 type View = 'REFUND_REQUIRED' | 'REFUNDED';
 
-/**
- * What goes back to the buyer. Nothing booked by this payment (paid too
- * late, or the tickets were already paid by another payment): all of it.
- * Partly booked: the tickets that are not confirmed.
- */
-const dueOf = (r: Refund) => {
-  if (!r.booked || !r.tickets.length) return r.amount;
-  const lost = r.tickets.filter((tk) => tk.status !== 'CONFIRMED');
-  return Math.min(r.amount, lost.reduce((s, tk) => s + tk.price, 0));
+const dueOf = (r: Refund) => r.due;
+
+/** Date over time, so the column stays narrow. */
+const when = (iso: string) => {
+  const d = new Date(iso);
+  return (
+    <>
+      {d.toLocaleDateString('vi-VN')}
+      <br />
+      {d.toLocaleTimeString('vi-VN')}
+    </>
+  );
 };
 
 /** Booked by nothing here, yet confirmed: another payment paid for them. */
@@ -59,6 +73,10 @@ export default function AdminRefunds() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [bigQr, setBigQr] = useState<string | null>(null);
+  const [info, setInfo] = useState('');
+  // The send takes a few seconds (SMTP); the button says so meanwhile.
+  const [sending, setSending] = useState<number | null>(null);
 
   const fetchRows = useCallback(
     (v: View) => api.get<Refund[]>(`/admin/refunds?status=${v}`).then((res) => res.data),
@@ -96,6 +114,23 @@ export default function AdminRefunds() {
     }
   };
 
+  const resend = async (r: Refund) => {
+    setBusy(r.id);
+    setSending(r.id);
+    setError('');
+    setInfo('');
+    try {
+      await api.post(`/admin/refunds/${r.id}/notify`);
+      setRows((all) => all.map((x) => (x.id === r.id ? { ...x, notifiedAt: new Date().toISOString() } : x)));
+      setInfo(fmt(t.ad_rf_resent, { email: r.email ?? '' }));
+    } catch (err) {
+      setError(apiErrorMessage(err, t.ad_rf_resend_fail));
+    } finally {
+      setBusy(null);
+      setSending(null);
+    }
+  };
+
   const total = rows.reduce((s, r) => s + dueOf(r), 0);
 
   return (
@@ -126,6 +161,7 @@ export default function AdminRefunds() {
       </div>
 
       {error && <p className="adm-rf-error" role="alert">{error}</p>}
+      {info && <p className="adm-rf-info" role="status">{info}</p>}
 
       {loading ? (
         <div className="admin-loading"><div className="edp-spinner" /></div>
@@ -137,9 +173,9 @@ export default function AdminRefunds() {
             <thead>
               <tr>
                 <th>{t.ad_rf_th_order}</th>
-                <th>Email</th>
                 <th>{t.ad_rf_th_tickets}</th>
                 <th>{t.ad_rf_th_amount}</th>
+                <th>{t.ad_rf_th_to}</th>
                 <th>{t.ad_rf_th_paid}</th>
                 {view === 'REFUND_REQUIRED' && <th aria-label={t.ad_rf_mark} />}
               </tr>
@@ -152,8 +188,8 @@ export default function AdminRefunds() {
                     <div className="adm-rf-sub">
                       {r.provider}{r.transactionNo ? ` · ${t.ad_rf_tx} ${r.transactionNo}` : ''}
                     </div>
+                    <div className="adm-rf-email">{r.email || '—'}</div>
                   </td>
-                  <td>{r.email || '—'}</td>
                   <td className="adm-rf-tickets">
                     {r.tickets.map((tk) => (
                       <div key={tk.id} className="adm-rf-ticket">
@@ -176,11 +212,37 @@ export default function AdminRefunds() {
                       <div className="adm-rf-sub">{fmt(t.ad_rf_paid_of, { amount: formatCurrencyVND(r.amount) })}</div>
                     )}
                   </td>
+                  <td>
+                    {r.provider !== 'VIETQR' ? (
+                      <div className="adm-rf-sub" style={{ maxWidth: 180, whiteSpace: 'normal' }}>
+                        {fmt(t.ad_rf_to_gateway, { provider: r.provider === 'MOMO' ? 'MoMo' : 'VNPay' })}
+                      </div>
+                    ) : r.account ? (
+                      <div className="adm-rf-account">
+                        <img
+                          src={r.account.qrUrl}
+                          alt={t.ad_rf_qr_alt}
+                          onClick={() => setBigQr(r.account!.qrUrl)}
+                        />
+                        <div className="adm-rf-account__text">
+                          <strong>{r.account.accountName}</strong>
+                          {r.account.bank}<br />
+                          <span style={{ fontFamily: 'monospace' }}>{r.account.accountNo}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="adm-rf-wait">{r.notifiedAt ? t.ad_rf_wait_account : t.ad_rf_not_notified}</span>
+                    )}
+                    {r.provider !== 'VIETQR' && (
+                      <div className="adm-rf-sub">{r.notifiedAt ? `✓ ${t.ad_rf_notified}` : t.ad_rf_not_notified}</div>
+                    )}
+                  </td>
                   <td style={{ color: 'var(--text-tertiary)', fontSize: 12, whiteSpace: 'nowrap' }}>
-                    {new Date(view === 'REFUNDED' ? r.updatedAt : r.createdAt).toLocaleString('vi-VN')}
+                    {when(view === 'REFUNDED' ? r.updatedAt : r.createdAt)}
                   </td>
                   {view === 'REFUND_REQUIRED' && (
                     <td>
+                      <div className="adm-rf-actions">
                       <button
                         type="button"
                         className="admin-btn admin-btn--sm admin-btn--primary"
@@ -190,12 +252,30 @@ export default function AdminRefunds() {
                       >
                         {t.ad_rf_mark}
                       </button>
+                      {r.email && (
+                        <button
+                          type="button"
+                          className="admin-btn admin-btn--sm admin-btn--ghost"
+                          style={{ whiteSpace: 'nowrap' }}
+                          disabled={busy === r.id}
+                          onClick={() => resend(r)}
+                        >
+                          {sending === r.id ? t.rf_sending : t.ad_rf_resend}
+                        </button>
+                      )}
+                      </div>
                     </td>
                   )}
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {bigQr && (
+        <div className="adm-rf-qr-big" role="dialog" aria-label={t.ad_rf_qr_alt} onClick={() => setBigQr(null)}>
+          <img src={bigQr} alt={t.ad_rf_qr_alt} />
         </div>
       )}
     </>

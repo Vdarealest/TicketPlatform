@@ -33,3 +33,18 @@ export class ConfirmVietQRDto extends GuestTokenDto {
   @MaxLength(64)
   orderId: string;
 }
+
+/** A buyer's bank account for a VietQR refund; the service checks values. */
+export class RefundAccountDto {
+  @IsString()
+  @MaxLength(10)
+  bankBin: string;
+
+  @IsString()
+  @MaxLength(40)
+  accountNo: string;
+
+  @IsString()
+  @MaxLength(100)
+  accountName: string;
+}

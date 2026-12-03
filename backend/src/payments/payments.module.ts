@@ -18,5 +18,6 @@ import { WebsocketModule } from '../websocket/websocket.module';
   ],
   controllers: [PaymentsController],
   providers: [PaymentsService, VnpayService, MomoService],
+  exports: [PaymentsService],
 })
 export class PaymentsModule {}

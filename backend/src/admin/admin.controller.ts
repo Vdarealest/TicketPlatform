@@ -15,6 +15,7 @@ import {
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
 import { AdminService } from './admin.service';
+import { PaymentsService } from '../payments/payments.service';
 import type { AuthRequest } from '../auth/auth-request';
 import type { SeatLayout } from '../venues/seat-layout';
 import {
@@ -32,7 +33,10 @@ import {
 @Controller('admin')
 @UseGuards(JwtAuthGuard, AdminGuard)
 export class AdminController {
-  constructor(private adminService: AdminService) {}
+  constructor(
+    private adminService: AdminService,
+    private paymentsService: PaymentsService,
+  ) {}
 
   // ─── Dashboard ────────────────────────────────────────────────────────────
 
@@ -212,6 +216,12 @@ export class AdminController {
     return this.adminService.getRefunds(
       status === 'REFUNDED' ? 'REFUNDED' : 'REFUND_REQUIRED',
     );
+  }
+
+  /** Emails the buyer again; a VietQR buyer gets a new link (the old one stops). */
+  @Post('refunds/:id/notify')
+  resendRefundNotice(@Param('id', ParseIntPipe) id: number) {
+    return this.paymentsService.resendRefundNotice(id);
   }
 
   @Post('refunds/:id/done')

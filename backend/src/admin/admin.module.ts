@@ -12,6 +12,7 @@ import { Reservation } from '../reservations/entities/reservation.entity';
 import { Venue } from '../venues/venue.entity';
 import { Review } from '../reviews/entities/review.entity';
 import { Payment } from '../payments/entities/payment.entity';
+import { PaymentsModule } from '../payments/payments.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { Payment } from '../payments/entities/payment.entity';
       Review,
       Payment,
     ]),
+    PaymentsModule,
   ],
   controllers: [AdminController],
   providers: [AdminService],

@@ -8,7 +8,9 @@ import {
   UseGuards,
   Ip,
   Headers,
+  Param,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 
 import { PaymentsService } from './payments.service';
 import type { OptionalAuthRequest } from '../auth/auth-request';
@@ -17,6 +19,7 @@ import {
   ConfirmVietQRDto,
   CreateMomoPaymentDto,
   CreatePaymentDto,
+  RefundAccountDto,
 } from './dto/payment.dto';
 
 @Controller('payments')
@@ -142,5 +145,22 @@ export class PaymentsController {
       userId: req.user?.userId,
       guestToken: body.guestToken,
     });
+  }
+
+  // ── Refunds (VietQR): the one-time link from the refund email ──
+
+  @Get('refund/:token')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  getRefundRequest(@Param('token') token: string) {
+    return this.paymentsService.getRefundRequest(token);
+  }
+
+  @Post('refund/:token')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  submitRefundAccount(
+    @Param('token') token: string,
+    @Body() body: RefundAccountDto,
+  ) {
+    return this.paymentsService.submitRefundAccount(token, body);
   }
 }
