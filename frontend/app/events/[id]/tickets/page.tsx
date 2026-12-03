@@ -320,6 +320,8 @@ export default function TicketSelectionPage() {
   const hasSeats = tickets.some((tk) => tk.seating !== 'GENERAL' && (tk.seats?.length ?? 0) > 0);
   // Standing tickets only: no hall to show, so the tiers are the whole page.
   const gaOnly = tickets.length > 0 && tickets.every((tk) => tk.seating === 'GENERAL');
+  // Nothing left to buy (sold out, or not on sale yet): no clock to race.
+  const anyBuyable = tickets.some((tk) => { const a = availabilityOf(tk); return a.released && a.available > 0; });
   // Dearest first, as box offices list them.
   const ordered = [...tickets].sort((a, b) => b.price - a.price);
   const colorOf = (tk: Ticket) => tierColors?.get(tk.id) ?? tk.color ?? getZoneColor(tk.type, tickets.indexOf(tk)).color;
@@ -517,7 +519,7 @@ export default function TicketSelectionPage() {
       {/* Leaving with something chosen asks first */}
       <LeaveGuard active={chosenCount > 0 && !timeUp} />
 
-      {!timeUp && tickets.length > 0 && (
+      {!timeUp && anyBuyable && (
         <SelectionTimer
           endsAt={timerEnd}
           onExpire={() => {
