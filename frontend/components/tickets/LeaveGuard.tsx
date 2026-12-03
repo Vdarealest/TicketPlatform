@@ -7,6 +7,17 @@ import { useTranslation } from '@/lib/i18n';
 interface LeaveGuardProps {
   /** Something is chosen that leaving would throw away. */
   active: boolean;
+  /** Dialog text; the seat page's wording when left out. */
+  title?: string;
+  body?: string;
+  stayLabel?: string;
+  goLabel?: string;
+  /**
+   * Runs when the buyer confirms leaving by a link or Back, before going
+   * (e.g. letting go of held seats). Not on closing the tab: the browser
+   * gives no time for that.
+   */
+  onLeave?: () => Promise<unknown> | void;
 }
 
 const GUARD_KEY = '__vxLeaveGuard';
@@ -20,7 +31,7 @@ const GUARD_KEY = '__vxLeaveGuard';
  *   prompt, the only one browsers allow there.
  * Going on to checkout (router.push) is not a link click, so it never asks.
  */
-export default function LeaveGuard({ active }: LeaveGuardProps) {
+export default function LeaveGuard({ active, title, body, stayLabel, goLabel, onLeave }: LeaveGuardProps) {
   const { t } = useTranslation();
   const router = useRouter();
   // Where to go if the buyer confirms: a URL, or 'back' for the Back button.
@@ -89,10 +100,17 @@ export default function LeaveGuard({ active }: LeaveGuardProps) {
 
   if (!pending) return null;
 
-  const leave = () => {
+  const leave = async () => {
     leaving.current = true;
     const to = pending;
     setPending(null);
+    // Never kept waiting long: the server lets the seats go by itself later anyway.
+    if (onLeave) {
+      await Promise.race([
+        Promise.resolve(onLeave()).catch(() => {}),
+        new Promise((r) => setTimeout(r, 2500)),
+      ]);
+    }
     if (to === 'back') {
       // Past the spare entry and this page, to where the buyer came from.
       window.history.go(-2);
@@ -110,11 +128,11 @@ export default function LeaveGuard({ active }: LeaveGuardProps) {
           <path d="M12 3.5 2.5 20h19L12 3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
           <path d="M12 10v4.5M12 17v.3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
         </svg>
-        <h2 id="leave-title">{t.ts_leave_title}</h2>
-        <p id="leave-body">{t.ts_leave_body}</p>
+        <h2 id="leave-title">{title ?? t.ts_leave_title}</h2>
+        <p id="leave-body">{body ?? t.ts_leave_body}</p>
         <div className="tsp-leave__actions">
-          <button type="button" className="tsp-leave__go" onClick={leave}>{t.ts_leave_go}</button>
-          <button ref={stayRef} type="button" className="tsp-reserve-btn" onClick={() => setPending(null)}>{t.ts_leave_stay}</button>
+          <button type="button" className="tsp-leave__go" onClick={leave}>{goLabel ?? t.ts_leave_go}</button>
+          <button ref={stayRef} type="button" className="tsp-reserve-btn" onClick={() => setPending(null)}>{stayLabel ?? t.ts_leave_stay}</button>
         </div>
       </div>
     </div>

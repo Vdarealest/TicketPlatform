@@ -8,6 +8,7 @@ import api, { apiErrorMessage } from '@/lib/api';
 import { formatCurrencyVND } from '@/lib/format';
 import { cdnImage } from '@/lib/image';
 import { useTranslation, fmt, tr } from '@/lib/i18n';
+import LeaveGuard from '@/components/tickets/LeaveGuard';
 
 interface ReservationItem {
   id: number;
@@ -181,6 +182,18 @@ function BulkCheckoutContent() {
 
   return (
     <main className="tsp-root">
+      {/* Leaving with seats held asks first. Before a QR is made, leaving lets
+          the seats go at once; after, they stay held to the end, since the
+          buyer may already have sent the money (a late transfer still
+          confirms the order). */}
+      <LeaveGuard
+        active={allHold && !expired && payState !== 'success'}
+        title={t.co_leave_title}
+        body={qr ? t.co_leave_body_qr : t.co_leave_body}
+        stayLabel={t.co_leave_stay}
+        goLabel={qr ? t.co_leave_go_qr : t.co_leave_go}
+        onLeave={qr ? undefined : () => api.post('/reservations/bulk/cancel', { ids, guestToken })}
+      />
       <div className="tsp-inner checkout-inner" style={{ margin: '0 auto' }}>
 
         {/* Header */}
