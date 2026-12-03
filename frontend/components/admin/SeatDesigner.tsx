@@ -43,7 +43,15 @@ export interface DesignerSection {
   startLabel: string;
   type?: 'rect' | 'arc';
   color: string;
+  /**
+   * Blocks copied from a real hall plan: that many seats, each at its own
+   * row/col (aisles, short rows), fewer than rows × seatsPerRow.
+   */
+  seatCount?: number;
 }
+
+/** Seats a block holds: its real count, or its full grid. */
+const seatsOf = (s: DesignerSection) => s.seatCount ?? s.rows * s.seatsPerRow;
 
 export interface DesignerStage { x: number; y: number; w: number; h: number; }
 
@@ -61,6 +69,10 @@ interface SeatDesignerProps {
   onSave: (layout: DesignerLayout) => Promise<void>;
   /** Optional second header button (e.g. "Tạo ghế"). Receives the current layout, returns a status message. */
   secondaryAction?: { label: string; busyLabel: string; run: (layout: DesignerLayout) => Promise<string> };
+  /** More header buttons, before the others (e.g. "Sao chép sơ đồ"). */
+  extraActions?: React.ReactNode;
+  /** A message to show on opening (e.g. after a copied map was loaded). */
+  initialMessage?: string;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -106,7 +118,7 @@ type DragState =
   | { kind: 'arc-resize-start-angle'; id: string; startX: number; startY: number }
   | { kind: 'arc-resize-end-angle'; id: string; startX: number; startY: number };
 
-export default function SeatDesigner({ title, subtitle, initialSections, initialStage, tickets, emptyHint, onSave, secondaryAction }: SeatDesignerProps) {
+export default function SeatDesigner({ title, subtitle, initialSections, initialStage, tickets, emptyHint, onSave, secondaryAction, extraActions, initialMessage }: SeatDesignerProps) {
   const { t } = useTranslation();
   const router = useRouter();
   const svgRef = useRef<SVGSVGElement>(null);
@@ -118,7 +130,12 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
   const [stageSelected, setStageSelected] = useState(false);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(initialMessage ?? '');
+  useEffect(() => {
+    if (!initialMessage) return;
+    const id = setTimeout(() => setMsg(''), 4000);
+    return () => clearTimeout(id);
+  }, [initialMessage]);
   const [drag, setDrag] = useState<DragState | null>(null);
 
   useEffect(() => {
@@ -390,7 +407,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
       // Generation rebuilds seats to match the drawn layout — sync local counts
       setTicketList(prev => prev?.map(t => ({
         ...t,
-        seatCount: sections.filter(s => s.ticketId === t.id).reduce((a, s) => a + s.rows * s.seatsPerRow, 0),
+        seatCount: sections.filter(s => s.ticketId === t.id).reduce((a, s) => a + seatsOf(s), 0),
       })) ?? null);
     } catch (err) {
       flash(apiErrorMessage(err, t.sd_action_failed));
@@ -399,7 +416,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
     }
   };
 
-  const totalSeats = sections.reduce((a, s) => a + s.rows * s.seatsPerRow, 0);
+  const totalSeats = sections.reduce((a, s) => a + seatsOf(s), 0);
 
   // Compare drawn capacity vs actual DB seats per ticket — if they differ,
   // the customer map can't line up and admin needs to regenerate.
@@ -407,7 +424,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
     .filter(t => t.seatCount !== undefined)
     .map(t => ({
       ...t,
-      capacity: sections.filter(s => s.ticketId === t.id).reduce((a, s) => a + s.rows * s.seatsPerRow, 0),
+      capacity: sections.filter(s => s.ticketId === t.id).reduce((a, s) => a + seatsOf(s), 0),
     }))
     .filter(t => t.capacity > 0 && t.capacity !== t.seatCount);
 
@@ -435,6 +452,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
         </div>
         <div className="sd-header__right">
           <span className="sd-seat-count">{fmt(t.sd_seat_count, { n: totalSeats })}</span>
+          {extraActions}
           {secondaryAction && (
             <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={handleSecondary} disabled={running || saving}>
               {running ? secondaryAction.busyLabel : secondaryAction.label}

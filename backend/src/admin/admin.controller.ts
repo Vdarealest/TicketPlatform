@@ -28,6 +28,7 @@ import {
   UpdateTicketDto,
   UpdateUserDto,
   UpdateVenueDto,
+  CopyLayoutDto,
 } from './dto/admin.dto';
 
 @Controller('admin')
@@ -113,6 +114,20 @@ export class AdminController {
     @Body() body: SeatLayout,
   ) {
     return this.adminService.saveSeatLayout(id, body);
+  }
+
+  /** Other events whose seat map can be copied onto this one. */
+  @Get('events/:id/layout-sources')
+  getLayoutSources(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.getLayoutSources(id);
+  }
+
+  @Post('events/:id/copy-layout')
+  copyLayout(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: CopyLayoutDto,
+  ) {
+    return this.adminService.copyLayout(id, body.fromEventId, body.tiers);
   }
 
   @Post('events/:id/generate-seats')

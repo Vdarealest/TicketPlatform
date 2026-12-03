@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, FindOptionsWhere, EntityManager } from 'typeorm';
+import { Repository, In, Not, FindOptionsWhere, EntityManager } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 
 import { User } from '../users/entities/user.entity';
@@ -890,6 +890,207 @@ export class AdminService {
         seatCount: t.seats?.length ?? 0,
       })),
     };
+  }
+
+  /** How many seats a block of the map holds. */
+  private sectionSeats(sec: LayoutSection) {
+    return sec.seatCount ?? (sec.rows || 1) * (sec.seatsPerRow || 10);
+  }
+
+  /**
+   * Events with a drawn seat map, to copy onto event `eventId`: each with
+   * the tiers its blocks use and how many seats those blocks hold.
+   */
+  async getLayoutSources(eventId: number) {
+    const events = await this.eventsRepo
+      .createQueryBuilder('e')
+      .leftJoinAndSelect('e.tickets', 't')
+      .where('e.id <> :eventId', { eventId })
+      .andWhere(
+        `jsonb_array_length(COALESCE(e."seatLayout"->'sections', '[]'::jsonb)) > 0`,
+      )
+      .orderBy('e.startTime', 'DESC')
+      .getMany();
+    return events.map((e) => {
+      const sections = e.seatLayout?.sections ?? [];
+      const tiers = (e.tickets ?? [])
+        .map((t) => {
+          const own = sections.filter((s) => s.ticketId === t.id);
+          return {
+            id: t.id,
+            type: t.type,
+            price: Number(t.price),
+            seats: own.reduce((n, s) => n + this.sectionSeats(s), 0),
+            blocks: own.length,
+          };
+        })
+        .filter((t) => t.blocks > 0);
+      return {
+        id: e.id,
+        title: e.title,
+        startTime: e.startTime,
+        blocks: sections.length,
+        // Copied seat by seat (a real hall's gaps) rather than regenerated.
+        positioned: sections.some((s) => s.seatCount != null),
+        tiers,
+      };
+    });
+  }
+
+  /**
+   * Copies event `fromEventId`'s seat map onto event `eventId`, its tier
+   * `from` becoming this event's tier `to`. The map's blocks, stage and
+   * marks are copied; then the seats: a map made from a real hall plan
+   * (blocks with seatCount) has its seats copied one by one, with their
+   * row/col, so aisles and short rows survive; a drawn grid map gets its
+   * seats generated as "Tạo ghế" would. Refused once any seat of this event
+   * is held or sold. Tiers that get no block lose their seats.
+   */
+  async copyLayout(
+    eventId: number,
+    fromEventId: number,
+    tiers: { from: number; to: number }[],
+  ) {
+    if (eventId === fromEventId) {
+      throw new BadRequestException('Hãy chọn một sự kiện khác để sao chép.');
+    }
+    const [event, source] = await Promise.all([
+      this.eventsRepo.findOne({
+        where: { id: eventId },
+        relations: ['tickets', 'tickets.seats'],
+      }),
+      this.eventsRepo.findOne({
+        where: { id: fromEventId },
+        relations: ['tickets'],
+      }),
+    ]);
+    if (!event) throw new NotFoundException('Sự kiện không tồn tại.');
+    const sourceSections = source?.seatLayout?.sections ?? [];
+    if (!source || !sourceSections.length) {
+      throw new BadRequestException('Sự kiện mẫu không có sơ đồ ghế.');
+    }
+
+    const own = new Map((event.tickets ?? []).map((t) => [t.id, t]));
+    const theirs = new Set((source.tickets ?? []).map((t) => t.id));
+    const toOf = new Map<number, Ticket>();
+    for (const { from, to } of tiers) {
+      const target = own.get(to);
+      if (!theirs.has(from) || !target) {
+        throw new BadRequestException('Cách ghép hạng vé không hợp lệ.');
+      }
+      if (target.seating === 'GENERAL') {
+        throw new BadRequestException(
+          `Hạng vé "${target.type}" là vé đứng, không gán vào khu ghế được.`,
+        );
+      }
+      toOf.set(from, target);
+    }
+    const sections = sourceSections.filter(
+      (s) => s.ticketId !== undefined && toOf.has(s.ticketId),
+    );
+    if (!sections.length) {
+      throw new BadRequestException('Hãy ghép ít nhất một hạng vé.');
+    }
+    for (const t of event.tickets ?? []) {
+      if (t.seats?.some((s) => s.status !== 'AVAILABLE')) {
+        throw new BadRequestException(
+          `Hạng vé "${t.type}" đã có ghế đang giữ hoặc đã bán, không thay sơ đồ được.`,
+        );
+      }
+    }
+
+    const positioned = sections.some((s) => s.seatCount != null);
+    const copied = sections.map((s) => {
+      const target = toOf.get(s.ticketId!)!;
+      const rec = s as LayoutSection & { color?: string; label?: string };
+      return {
+        ...s,
+        ticketId: target.id,
+        color: target.color ?? rec.color,
+      };
+    });
+    const layout = {
+      ...(source.seatLayout as Record<string, unknown>),
+      sections: copied,
+    } as SeatLayout;
+
+    if (!positioned) {
+      // A drawn grid: the seats follow from rows × seats per row.
+      await this.eventsRepo.update(eventId, { seatLayout: layout });
+      const res = await this.generateSeatsFromLayout(eventId);
+      return { ...res, message: `Đã sao chép sơ đồ. ${res.message}` };
+    }
+
+    return this.eventsRepo.manager.transaction(async (m) => {
+      // Lock this event's tiers so no hold lands while the seats change.
+      const locked = await m.find(Ticket, {
+        where: { event: { id: eventId } },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const busy = await m.count(Seat, {
+        where: {
+          ticket: { id: In(locked.map((t) => t.id)) },
+          status: Not('AVAILABLE'),
+        },
+      });
+      if (busy) {
+        throw new BadRequestException(
+          'Sự kiện đã có ghế đang giữ hoặc đã bán, không thay sơ đồ được.',
+        );
+      }
+      await m.delete(Seat, { ticket: { id: In(locked.map((t) => t.id)) } });
+
+      // The seat map hands a tier's seats to its blocks in id order, block
+      // by block in map order: copy them in that same order.
+      const pools = new Map<number, Seat[]>();
+      for (const from of new Set(sections.map((s) => s.ticketId!))) {
+        pools.set(
+          from,
+          await m.find(Seat, {
+            where: { ticket: { id: from } },
+            order: { id: 'ASC' },
+          }),
+        );
+      }
+      const cursor = new Map<number, number>();
+      const counts = new Map<number, number>();
+      let total = 0;
+      for (const sec of sections) {
+        const from = sec.ticketId!;
+        const to = toOf.get(from)!.id;
+        const start = cursor.get(from) ?? 0;
+        const slice = (pools.get(from) ?? []).slice(
+          start,
+          start + this.sectionSeats(sec),
+        );
+        cursor.set(from, start + slice.length);
+        for (let i = 0; i < slice.length; i += 1000) {
+          await m.insert(
+            Seat,
+            slice.slice(i, i + 1000).map((s) => ({
+              row: s.row,
+              col: s.col,
+              label: s.label,
+              status: 'AVAILABLE',
+              ticket: { id: to } as Ticket,
+            })),
+          );
+        }
+        counts.set(to, (counts.get(to) ?? 0) + slice.length);
+        total += slice.length;
+      }
+      // Seated tiers now hold exactly their seats; one left without a
+      // block has none to sell.
+      for (const t of locked) {
+        if (t.seating === 'GENERAL') continue;
+        await m.update(Ticket, t.id, { quantity: counts.get(t.id) ?? 0 });
+      }
+      await m.update(Event, eventId, { seatLayout: layout });
+      return {
+        message: `Đã sao chép sơ đồ và ${total} ghế.`,
+        total,
+      };
+    });
   }
 
   async generateSeatsFromLayout(eventId: number) {

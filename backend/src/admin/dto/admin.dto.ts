@@ -322,3 +322,23 @@ export class CreateUserDto extends AdminPasswordDto {
   @IsIn(ROLES)
   role: (typeof ROLES)[number];
 }
+
+/** One tier of the source map and the tier of this event it becomes. */
+export class LayoutTierMapDto {
+  @IsInt()
+  from: number;
+
+  @IsInt()
+  to: number;
+}
+
+export class CopyLayoutDto {
+  @IsInt()
+  fromEventId: number;
+
+  /** Source tiers left out are dropped from the copy. */
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LayoutTierMapDto)
+  tiers: LayoutTierMapDto[];
+}

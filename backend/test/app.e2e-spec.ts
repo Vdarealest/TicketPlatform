@@ -328,6 +328,101 @@ describe('Vietix API (e2e)', () => {
         .expect(201);
     });
 
+    it('admin: copies a real hall plan, seat by seat, onto another event', async () => {
+      // A source map like seed:1zone makes: one block of 3 seats with a gap.
+      const [src] = await db.query(
+        `INSERT INTO event (title, description, location, "bannerUrl", "startTime", "endTime", status)
+         VALUES ('Hall Plan', 'd', 'HN', '', now() + interval '9 days', now() + interval '10 days', 'ON_SALE') RETURNING id`,
+      );
+      const [srcTier] = await db.query(
+        `INSERT INTO ticket (type, price, quantity, seating, "eventId") VALUES ('Front', 900000, 3, 'SEATED', $1) RETURNING id`,
+        [src.id],
+      );
+      await db.query(
+        `INSERT INTO seat ("row", col, label, status, "ticketId")
+         VALUES (0,0,'A1','BOOKED',$1),(0,2,'A3','AVAILABLE',$1),(1,1,'B2','AVAILABLE',$1)`,
+        [srcTier.id],
+      );
+      const layout = {
+        stage: { x: 0, y: 0, w: 100, h: 20 },
+        marks: [{ label: 'FOH', x: 1, y: 2, w: 3, h: 4 }],
+        sections: [
+          {
+            id: 's1',
+            label: 'Front',
+            ticketId: srcTier.id,
+            rows: 2,
+            seatsPerRow: 3,
+            seatCount: 3,
+            x: 0,
+            y: 40,
+          },
+        ],
+      };
+      await db.query(`UPDATE event SET "seatLayout" = $1 WHERE id = $2`, [
+        JSON.stringify(layout),
+        src.id,
+      ]);
+
+      const sources = await api()
+        .get(`/admin/events/${eventId}/layout-sources`)
+        .set(auth())
+        .expect(200);
+      expect(
+        sources.body.find((x: { id: number }) => x.id === src.id),
+      ).toMatchObject({
+        positioned: true,
+        tiers: [{ id: srcTier.id, seats: 3, blocks: 1 }],
+      });
+
+      const tiers = (
+        await api().get(`/admin/events/${eventId}`).set(auth()).expect(200)
+      ).body.tickets as { id: number; type: string }[];
+      const standard = tiers.find((x) => x.type === 'Standard')!;
+      const ga = tiers.find((x) => x.type === 'GA')!;
+
+      await api()
+        .post(`/admin/events/${eventId}/copy-layout`)
+        .set(auth())
+        .send({ fromEventId: src.id, tiers: [{ from: srcTier.id, to: ga.id }] })
+        .expect(400);
+
+      const res = await api()
+        .post(`/admin/events/${eventId}/copy-layout`)
+        .set(auth())
+        .send({
+          fromEventId: src.id,
+          tiers: [{ from: srcTier.id, to: standard.id }],
+        })
+        .expect(201);
+      expect(res.body.total).toBe(3);
+
+      const seats = await db.query(
+        `SELECT "row", col, label, status FROM seat WHERE "ticketId" = $1 ORDER BY id`,
+        [standard.id],
+      );
+      // Same places and names, all for sale again.
+      expect(seats).toEqual([
+        { row: 0, col: 0, label: 'A1', status: 'AVAILABLE' },
+        { row: 0, col: 2, label: 'A3', status: 'AVAILABLE' },
+        { row: 1, col: 1, label: 'B2', status: 'AVAILABLE' },
+      ]);
+      const [ev] = await db.query(
+        `SELECT "seatLayout" FROM event WHERE id = $1`,
+        [eventId],
+      );
+      expect(ev.seatLayout.marks).toEqual(layout.marks);
+      expect(ev.seatLayout.sections[0]).toMatchObject({
+        ticketId: standard.id,
+        seatCount: 3,
+      });
+      const [tier] = await db.query(
+        `SELECT quantity FROM ticket WHERE id = $1`,
+        [standard.id],
+      );
+      expect(tier.quantity).toBe(3);
+    });
+
     it('admin: rejects unknown fields and bad types', async () => {
       await api()
         .put(`/admin/events/${eventId}`)
