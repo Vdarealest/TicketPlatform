@@ -32,7 +32,7 @@ interface ReservationItem {
 }
 
 type PayState = 'idle' | 'loading' | 'success' | 'error';
-interface QrData { qrUrl: string; orderId: string; amount: number; bankId: string; accountNo: string; accountName: string; }
+interface QrData { qrUrl: string; orderId: string; transferNote?: string; amount: number; bankId: string; accountNo: string; accountName: string; }
 
 const formatMMSS = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
@@ -294,7 +294,7 @@ function BulkCheckoutContent() {
                   </div>
                   <div style={{ margin: '14px 0 4px', fontSize: 13, color: 'var(--text-secondary)' }}>
                     <div>{t.co_amount} <strong style={{ color: 'var(--text-primary)' }}>{formatCurrencyVND(qr.amount)}</strong></div>
-                    <div>{t.co_transfer_note} <strong style={{ color: 'var(--text-primary)', fontFamily: 'monospace' }}>{qr.orderId}</strong></div>
+                    <div>{t.co_transfer_note} <strong style={{ color: 'var(--text-primary)', fontFamily: 'monospace' }}>{qr.transferNote ?? qr.orderId}</strong></div>
                   </div>
 
                   {payError && <div className="tsp-alert tsp-alert--error" style={{ marginTop: 12 }}>{payError}</div>}

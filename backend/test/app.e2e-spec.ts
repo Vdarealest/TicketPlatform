@@ -677,7 +677,10 @@ describe('Vietix API (e2e)', () => {
           .send({ reservationIds: ids, guestToken: null })
           .expect(201);
         expect(pay.body.amount).toBe(400000);
-        expect(pay.body.qrUrl).toContain(`addInfo=${pay.body.orderId}`);
+        expect(pay.body.transferNote).toContain(pay.body.orderId);
+        expect(pay.body.qrUrl).toContain(
+          `addInfo=${encodeURIComponent(pay.body.transferNote)}`,
+        );
         // The DTO refuses fields the frontend never sends.
         await api()
           .post('/payments/vietqr/create')

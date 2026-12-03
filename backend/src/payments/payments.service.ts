@@ -42,6 +42,21 @@ const RECOVER_EVERY_MS = 2 * 60_000;
 const PAID_TOO_LATE =
   'Đã nhận thanh toán nhưng vé không còn được giữ cho bạn (hết thời gian giữ vé). Vietix sẽ hoàn tiền, vui lòng liên hệ nếu cần hỗ trợ.';
 
+/** Napas BIN of VietinBank. */
+const VIETINBANK = '970415';
+
+/**
+ * The transfer note the QR fills in. SePay only hears about a VietinBank
+ * transfer whose note starts with "SEVQR", so for that bank the order id
+ * follows that keyword. VIETQR_NOTE_PREFIX overrides it (empty: no prefix).
+ * The webhook finds the order id anywhere in the note, prefix or not.
+ */
+export function vietqrNote(bankId: string, orderId: string): string {
+  const prefix =
+    process.env.VIETQR_NOTE_PREFIX ?? (bankId === VIETINBANK ? 'SEVQR' : '');
+  return prefix.trim() ? `${prefix.trim()} ${orderId}` : orderId;
+}
+
 /** A webhook field as text; anything that is not a string or number is empty. */
 const str = (v: unknown): string =>
   typeof v === 'string' || typeof v === 'number' ? String(v) : '';
@@ -442,14 +457,16 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const bankId = process.env.VIETQR_BANK_ID || '970422'; // 970422 = MB Bank
     const accountNo = process.env.VIETQR_ACCOUNT_NO || '0123456789';
     const accountName = process.env.VIETQR_ACCOUNT_NAME || 'VIETIX DEMO';
+    const transferNote = vietqrNote(bankId, orderId);
     const qrUrl =
       `https://img.vietqr.io/image/${bankId}-${accountNo}-compact2.png` +
       `?amount=${totalAmount}` +
-      `&addInfo=${encodeURIComponent(orderId)}` +
+      `&addInfo=${encodeURIComponent(transferNote)}` +
       `&accountName=${encodeURIComponent(accountName)}`;
 
     return {
       orderId,
+      transferNote,
       amount: totalAmount,
       qrUrl,
       bankId,

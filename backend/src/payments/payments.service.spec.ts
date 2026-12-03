@@ -5,7 +5,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { PaymentsService } from './payments.service';
+import { PaymentsService, vietqrNote } from './payments.service';
 import { hashRefundToken } from './refunds';
 
 type Row = Record<string, any>;
@@ -158,6 +158,20 @@ describe('PaymentsService', () => {
       expect(r2.status).toBe('CONFIRMED');
     });
 
+    it('finds the order id behind the SEVQR keyword, spaced or glued on', async () => {
+      for (const content of [
+        `SEVQR ${ORDER} FT26337xxxx`,
+        `sevqr${ORDER.toLowerCase()}`,
+      ]) {
+        const { service, paymentRepo, reservationRepo } = setup();
+        const payment = vietqrPayment({ reservationIds: [1] });
+        paymentRepo.findOne.mockResolvedValue(payment);
+        reservationRepo.findOne.mockResolvedValue(holdReservation(1));
+        await service.handleSepayWebhook(auth, transfer({ content }));
+        expect(payment.status).toBe('SUCCESS');
+      }
+    });
+
     it('ignores outgoing money and notes without an order id', async () => {
       const { service, paymentRepo } = setup();
       expect(
@@ -263,6 +277,7 @@ describe('PaymentsService', () => {
       expect(res.amount).toBe(200000);
       expect(res.orderId).toMatch(/^VTX\d{10,}[A-Z0-9]{4}$/);
       expect(res.qrUrl).toContain('amount=200000');
+      expect(res.transferNote).toBe(res.orderId);
       expect(res.qrUrl).toContain(`addInfo=${res.orderId}`);
       expect(paymentRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -325,6 +340,48 @@ describe('PaymentsService', () => {
 
       expect(stale.status).toBe('CANCELLED');
       expect(unrelated.status).toBe('PENDING');
+    });
+  });
+
+  describe('VietQR transfer note', () => {
+    const OLD = {
+      bank: process.env.VIETQR_BANK_ID,
+      prefix: process.env.VIETQR_NOTE_PREFIX,
+    };
+    afterEach(() => {
+      for (const [k, v] of [
+        ['VIETQR_BANK_ID', OLD.bank],
+        ['VIETQR_NOTE_PREFIX', OLD.prefix],
+      ] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
+
+    it('starts with SEVQR for VietinBank, which SePay needs to see the transfer', () => {
+      delete process.env.VIETQR_NOTE_PREFIX;
+      expect(vietqrNote('970415', 'VTX1AB12')).toBe('SEVQR VTX1AB12');
+      expect(vietqrNote('970422', 'VTX1AB12')).toBe('VTX1AB12');
+    });
+
+    it('takes an explicit prefix, or none, from VIETQR_NOTE_PREFIX', () => {
+      process.env.VIETQR_NOTE_PREFIX = 'ABC';
+      expect(vietqrNote('970422', 'VTX1AB12')).toBe('ABC VTX1AB12');
+      process.env.VIETQR_NOTE_PREFIX = '';
+      expect(vietqrNote('970415', 'VTX1AB12')).toBe('VTX1AB12');
+    });
+
+    it('puts the prefixed note in the QR for a VietinBank account', async () => {
+      process.env.VIETQR_MANUAL_CONFIRM = 'true';
+      process.env.VIETQR_BANK_ID = '970415';
+      delete process.env.VIETQR_NOTE_PREFIX;
+      const { service, reservationRepo } = setup();
+      reservationRepo.find.mockResolvedValue([holdReservation(1)]);
+
+      const res = await service.createVietQR([1], { userId: 1 });
+
+      expect(res.transferNote).toBe(`SEVQR ${res.orderId}`);
+      expect(res.qrUrl).toContain(`addInfo=SEVQR%20${res.orderId}`);
     });
   });
 
