@@ -13,6 +13,7 @@ import { isOnSale, upcomingLabel, effectiveSaleStatus } from '@/lib/eventStatus'
 import TicketTypeCard from '@/components/tickets/TicketTypeCard';
 import GaTierRow from '@/components/tickets/GaTierRow';
 import SelectionTimer from '@/components/tickets/SelectionTimer';
+import GaQuantityDialog from '@/components/tickets/GaQuantityDialog';
 import SeatMap, { getZoneColor } from '@/components/tickets/SeatMap';
 import VenueSeatMap from '@/components/tickets/VenueSeatMap';
 import HallSeatMap, { isHallLayout } from '@/components/tickets/HallSeatMap';
@@ -61,10 +62,12 @@ export default function TicketSelectionPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [guestEmail, setGuestEmail] = useState('');
   const [guestEmailError, setGuestEmailError] = useState<string | null>(null);
-  // Hourglass: each round is a fresh countdown; when one runs out the
-  // choice is cleared and the buyer starts again.
-  const [timerRound, setTimerRound] = useState(0);
+  // Hourglass: when the time to choose runs out the choice is cleared and
+  // the buyer starts again with a fresh end.
+  const [timerEnd, setTimerEnd] = useState(() => Date.now() + CHOOSE_MINUTES * 60_000);
   const [timeUp, setTimeUp] = useState(false);
+  // Standing-only events: the "how many" dialog for the picked tier.
+  const [gaOpen, setGaOpen] = useState(false);
   const guestEmailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -319,12 +322,42 @@ export default function TicketSelectionPage() {
   // Dearest first, as box offices list them.
   const ordered = [...tickets].sort((a, b) => b.price - a.price);
   const colorOf = (tk: Ticket) => tierColors?.get(tk.id) ?? tk.color ?? getZoneColor(tk.type, tickets.indexOf(tk)).color;
-  const setGaPick = (ticket: Ticket, quantity: number) => {
+  const openGaTier = (ticket: Ticket) => {
     setHoldError(null);
-    if (quantity <= 0) { setSelectedTicket(null); setGaQuantity(1); return; }
+    if (selectedTicket?.id !== ticket.id) setGaQuantity(1);
     setSelectedTicket(ticket);
-    setGaQuantity(quantity);
+    setGaOpen(true);
   };
+  const closeGaTier = () => {
+    setGaOpen(false);
+    setSelectedTicket(null);
+    setGaQuantity(1);
+    setHoldError(null);
+  };
+  const mapImages = event.mapImages?.filter(Boolean) ?? [];
+
+  // Logged-out buyers leave an e-mail for the tickets: in the bottom bar, or
+  // in the quantity dialog on standing-only events.
+  const guestField = !isLoggedIn && chosenCount > 0 ? (
+    <div className="tsp-bar__guest">
+      <label className="tsp-bar__guest-label" htmlFor="guest-email">{t.ts_guest_title}</label>
+      <input
+        id="guest-email"
+        ref={guestEmailRef}
+        type="email"
+        autoComplete="email"
+        className="tsp-bar__guest-input"
+        placeholder={t.ts_guest_placeholder}
+        value={guestEmail}
+        onChange={(e) => { setGuestEmail(e.target.value); setGuestEmailError(null); }}
+        aria-invalid={!!guestEmailError}
+        aria-describedby="guest-email-note"
+      />
+      <p id="guest-email-note" className={guestEmailError ? 'tsp-bar__guest-error' : 'tsp-bar__guest-note'}>
+        {guestEmailError ?? <>{t.ts_guest_note} <Link href="/login">{t.ts_or_login}</Link></>}
+      </p>
+    </div>
+  ) : null;
 
   return (
     <main className="tsp-root">
@@ -352,27 +385,42 @@ export default function TicketSelectionPage() {
         </div>
 
         {gaOnly ? (
-          /* Standing only: the poster beside the list of tiers, each with
-             its own quantity. One tier per booking. */
+          /* Standing only: the organiser's area map (or the poster) beside
+             the tiers; a tier opens the quantity dialog. One tier per booking. */
           <>
           <p className="tsp-ga__lead">{t.ts_ga_lead}</p>
-          <div className="tsp-ga">
-            <img
-              src={cdnImage(event.bannerUrl, 800)}
-              alt="" className="tsp-ga__poster"
-            />
-            <div className="tsp-ga__list">
-              {ordered.map((ticket) => (
-                <GaTierRow
-                  key={ticket.id}
-                  ticket={ticket}
-                  color={colorOf(ticket)}
-                  available={availabilityOf(ticket).available}
-                  quantity={selectedTicket?.id === ticket.id ? gaQuantity : 0}
-                  max={MAX_SEATS}
-                  onChange={(q) => setGaPick(ticket, q)}
-                />
-              ))}
+          <div className={`tsp-ga ${mapImages.length ? 'tsp-ga--map' : ''}`}>
+            {mapImages.length ? (
+              <div className="tsp-ga__maps">
+                {mapImages.map((src, i) => (
+                  <a key={src} href={src} target="_blank" rel="noopener noreferrer" className="tsp-ga__map">
+                    <img src={src} alt={`${t.ts_map_alt} ${i + 1}`} decoding="async" />
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <img
+                src={cdnImage(event.bannerUrl, 800)}
+                alt="" className="tsp-ga__poster"
+              />
+            )}
+            <div className="tsp-ga__side">
+              <div className="tsp-ga__list">
+                {ordered.map((ticket) => (
+                  <GaTierRow
+                    key={ticket.id}
+                    ticket={ticket}
+                    color={colorOf(ticket)}
+                    available={availabilityOf(ticket).available}
+                    picked={selectedTicket?.id === ticket.id}
+                    onPick={() => openGaTier(ticket)}
+                  />
+                ))}
+              </div>
+              <p className="tsp-ga__hurry">
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.6" stroke="currentColor" strokeWidth="1.4"/><path d="M8 4.6v4M8 11v.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
+                {t.ts_hurry}
+              </p>
             </div>
           </div>
           </>
@@ -467,12 +515,12 @@ export default function TicketSelectionPage() {
 
       {!timeUp && tickets.length > 0 && (
         <SelectionTimer
-          key={timerRound}
-          minutes={CHOOSE_MINUTES}
+          endsAt={timerEnd}
           onExpire={() => {
             if (holdLoading) return;
             setSelectedSeats([]);
             setGaQuantity(1);
+            setGaOpen(false);
             if (gaOnly) setSelectedTicket(null);
             setHoldError(null);
             setTimeUp(true);
@@ -491,7 +539,7 @@ export default function TicketSelectionPage() {
               type="button"
               className="tsp-reserve-btn"
               autoFocus
-              onClick={() => { setTimeUp(false); setTimerRound((r) => r + 1); }}
+              onClick={() => { setTimeUp(false); setTimerEnd(Date.now() + CHOOSE_MINUTES * 60_000); }}
             >
               {t.ts_timeup_retry}
             </button>
@@ -499,8 +547,27 @@ export default function TicketSelectionPage() {
         </div>
       )}
 
-      {/* What is chosen, the total and the button: always in reach */}
-      <div className="tsp-bar">
+      {gaOnly && gaOpen && selectedTicket && !timeUp && (
+        <GaQuantityDialog
+          event={event}
+          ticket={selectedTicket}
+          color={colorOf(selectedTicket)}
+          available={availabilityOf(selectedTicket).available}
+          max={MAX_SEATS}
+          quantity={gaQuantity}
+          onQuantity={(q) => setGaQuantity(Math.min(MAX_SEATS, availabilityOf(selectedTicket).available, Math.max(1, q)))}
+          timerEnd={timerEnd}
+          guestField={guestField}
+          error={holdError}
+          busy={holdLoading}
+          onClose={closeGaTier}
+          onContinue={handleProceedCheckout}
+        />
+      )}
+
+      {/* What is chosen, the total and the button: always in reach
+          (standing-only events buy from the quantity dialog instead) */}
+      {!gaOnly && <div className="tsp-bar">
         <div className="tsp-bar__inner">
           <div className="tsp-bar__info">
             {chosenCount > 0 && selectedTicket ? (
@@ -521,26 +588,7 @@ export default function TicketSelectionPage() {
             {holdError && <p className="tsp-bar__error" role="alert">{holdError}</p>}
           </div>
 
-          {!isLoggedIn && chosenCount > 0 && (
-            <div className="tsp-bar__guest">
-              <label className="tsp-bar__guest-label" htmlFor="guest-email">{t.ts_guest_title}</label>
-              <input
-                id="guest-email"
-                ref={guestEmailRef}
-                type="email"
-                autoComplete="email"
-                className="tsp-bar__guest-input"
-                placeholder={t.ts_guest_placeholder}
-                value={guestEmail}
-                onChange={(e) => { setGuestEmail(e.target.value); setGuestEmailError(null); }}
-                aria-invalid={!!guestEmailError}
-                aria-describedby="guest-email-note"
-              />
-              <p id="guest-email-note" className={guestEmailError ? 'tsp-bar__guest-error' : 'tsp-bar__guest-note'}>
-                {guestEmailError ?? <>{t.ts_guest_note} <Link href="/login">{t.ts_or_login}</Link></>}
-              </p>
-            </div>
-          )}
+          {guestField}
 
           <div className="tsp-bar__buy">
             <strong className="tsp-bar__total">{formatCurrencyVND(totalPrice)}</strong>
@@ -554,7 +602,7 @@ export default function TicketSelectionPage() {
             </button>
           </div>
         </div>
-      </div>
+      </div>}
     </main>
   );
 }
