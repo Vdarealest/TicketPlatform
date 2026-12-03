@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -10,6 +10,7 @@ import {
   arcWedgePath,
   isArcSection,
   ARC_SECTION_DEFAULTS,
+  sectionBBox,
 } from '@/lib/seatGeometry';
 import { apiErrorMessage } from '@/lib/api';
 import { useTranslation, fmt } from '@/lib/i18n';
@@ -126,6 +127,25 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
   const [sections, setSections] = useState<DesignerSection[]>(initialSections);
   const [ticketList, setTicketList] = useState<TicketOption[] | null>(tickets ?? null);
   const [stage, setStage] = useState<DesignerStage>(initialStage ?? { x: 280, y: 10, w: 340, h: 34 });
+  // The drawing area is at least 900 × 620 and grows to hold what is drawn:
+  // a wide hall (36 seats a row is 1008 wide) was cut off at the edge.
+  // Imported maps can also sit above or left of 0 (a stage at y = -112).
+  const { canvasX, canvasY, canvasW, canvasH } = useMemo(() => {
+    let minX = stage.x, minY = stage.y;
+    let maxX = stage.x + stage.w, maxY = stage.y + stage.h;
+    for (const sec of sections) {
+      const b = sectionBBox(sec);
+      minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
+    }
+    return {
+      // canvasX/Y: top-left corner; canvasW/H: right and bottom edges.
+      canvasX: Math.min(0, Math.floor(minX - 20)),
+      canvasY: Math.min(0, Math.floor(minY - 20)),
+      canvasW: Math.max(CANVAS_W, Math.ceil(maxX + 40)),
+      canvasH: Math.max(CANVAS_H, Math.ceil(maxY + 40)),
+    };
+  }, [sections, stage]);
   const [selected, setSelected] = useState<string | null>(null);
   const [stageSelected, setStageSelected] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -252,8 +272,8 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
       const sec = sections.find(s => s.id === drag.id);
       const { w, h } = sec ? getWH(sec) : { w: 40, h: 40 };
       updateSection(drag.id, {
-        x: Math.max(0, Math.min(CANVAS_W - w, snap(drag.origX + dx))),
-        y: Math.max(0, Math.min(CANVAS_H - h, snap(drag.origY + dy))),
+        x: Math.max(canvasX, Math.min(canvasW - w, snap(drag.origX + dx))),
+        y: Math.max(canvasY, Math.min(canvasH - h, snap(drag.origY + dy))),
       });
     } else if (drag.kind === 'resize') {
       const MIN = CELL * 2;
@@ -264,15 +284,15 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
     } else if (drag.kind === 'stage-move') {
       setStage(s => ({
         ...s,
-        x: Math.max(0, Math.min(CANVAS_W - s.w, snap(drag.origX + dx))),
-        y: Math.max(0, Math.min(CANVAS_H - s.h, snap(drag.origY + dy))),
+        x: Math.max(canvasX, Math.min(canvasW - s.w, snap(drag.origX + dx))),
+        y: Math.max(canvasY, Math.min(canvasH - s.h, snap(drag.origY + dy))),
       }));
     } else if (drag.kind === 'stage-resize') {
       setStage(s => ({ ...s, w: Math.max(80, snap(drag.origW + dx)), h: Math.max(20, snap(drag.origH + dy)) }));
     } else if (drag.kind === 'arc-move') {
       updateSection(drag.id, {
-        centerX: Math.max(0, Math.min(CANVAS_W, snap(drag.origCenterX + dx))),
-        centerY: Math.max(0, Math.min(CANVAS_H, snap(drag.origCenterY + dy))),
+        centerX: Math.max(canvasX, Math.min(canvasW, snap(drag.origCenterX + dx))),
+        centerY: Math.max(canvasY, Math.min(canvasH, snap(drag.origCenterY + dy))),
       });
     } else if (drag.kind === 'arc-resize-outer' || drag.kind === 'arc-resize-inner') {
       const sec = sections.find(s => s.id === drag.id);
@@ -309,7 +329,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
         }
       }
     }
-  }, [drag, sections, updateSection]);
+  }, [drag, sections, updateSection, canvasX, canvasY, canvasW, canvasH]);
 
   const onMouseUp = useCallback(() => setDrag(null), []);
 
@@ -374,8 +394,8 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
       : {
           ...selectedSection,
           id: uid(),
-          x: Math.min(CANVAS_W - 60, selectedSection.x + 30),
-          y: Math.min(CANVAS_H - 60, selectedSection.y + 30),
+          x: Math.min(canvasW - 60, selectedSection.x + 30),
+          y: Math.min(canvasH - 60, selectedSection.y + 30),
         };
     setSections(p => [...p, copy]);
     setSelected(copy.id);
@@ -715,7 +735,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
               </div>
               <button
                 className="sd-tool-btn"
-                onClick={() => setStage(s => ({ ...s, x: snap((CANVAS_W - s.w) / 2) }))}
+                onClick={() => setStage(s => ({ ...s, x: snap((canvasX + canvasW - s.w) / 2) }))}
               >
                 {t.sd_center_horizontally}
               </button>
@@ -732,7 +752,7 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
           <svg
             ref={svgRef}
             className="sd-canvas"
-            viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+            viewBox={`${canvasX} ${canvasY} ${canvasW - canvasX} ${canvasH - canvasY}`}
             preserveAspectRatio="xMidYMid meet"
             onMouseMove={onMouseMove}
             onMouseUp={onMouseUp}
@@ -745,8 +765,8 @@ export default function SeatDesigner({ title, subtitle, initialSections, initial
                 <circle cx={1} cy={1} r={1} fill="rgba(255,255,255,0.07)" />
               </pattern>
             </defs>
-            <rect x={0} y={0} width={CANVAS_W} height={CANVAS_H} fill="url(#sd-grid)" style={{ pointerEvents: 'none' }} />
-            <rect x={0.5} y={0.5} width={CANVAS_W - 1} height={CANVAS_H - 1} fill="none" stroke="rgba(255,255,255,0.1)" rx={8} style={{ pointerEvents: 'none' }} />
+            <rect x={canvasX} y={canvasY} width={canvasW - canvasX} height={canvasH - canvasY} fill="url(#sd-grid)" style={{ pointerEvents: 'none' }} />
+            <rect x={canvasX + 0.5} y={canvasY + 0.5} width={canvasW - canvasX - 1} height={canvasH - canvasY - 1} fill="none" stroke="rgba(255,255,255,0.1)" rx={8} style={{ pointerEvents: 'none' }} />
 
             {/* Stage */}
             <g style={{ cursor: drag?.kind === 'stage-move' ? 'grabbing' : 'grab' }} onMouseDown={onStageMouseDown}>
