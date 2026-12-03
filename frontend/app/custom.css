@@ -1731,10 +1731,8 @@
   text-decoration: underline;
 }
 
-/* ── event page, dark like a venue before the show ──
-   The page sets data-theme="dark" on its own root, so the theme variables
-   switch for this page only. */
-.edp-root[data-theme="dark"] {
+/* ── event page: follows the site theme ── */
+.edp-root {
   background: var(--background);
   color: var(--text-primary);
 }

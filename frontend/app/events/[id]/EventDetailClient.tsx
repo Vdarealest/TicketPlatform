@@ -779,9 +779,9 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
   const formattedMinPrice = minPrice !== null ? formatCurrencyVND(minPrice) : null;
 
   return (
-    // The event page is always dark, like a venue before the show: the
-    // attribute switches the theme variables for this subtree only.
-    <main className="edp-root" data-theme="dark">
+    // Follows the site theme; only the hero stage stays dark (it sits on a
+    // darkened copy of the poster).
+    <main className="edp-root">
 
       {/* Hero stage — poster shown whole over a blurred copy of itself */}
       <section className="edp-stage">
