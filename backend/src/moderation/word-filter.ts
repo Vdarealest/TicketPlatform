@@ -181,6 +181,17 @@ const TERMS: Term[] = [
   { term: 'đồ rẻ rách', severity: 'flag', category: 'insult', form: 'marked' },
   { term: 'con phò', severity: 'flag', category: 'insult', form: 'marked' },
   { term: 'điếm', severity: 'flag', category: 'insult', form: 'marked' },
+  // "ngu" on its own: held, not refused (it is also "ngủ" typed without
+  // marks, and a name). "óc" alone is not listed: "nhức óc" is common.
+  { term: 'ngu', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'đần', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'đần độn', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'thiểu năng', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'thieu nang', severity: 'flag', category: 'insult', form: 'bare' },
+  { term: 'bại não', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'óc bã đậu', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'óc tôm', severity: 'flag', category: 'insult', form: 'marked' },
+  { term: 'không có óc', severity: 'flag', category: 'insult', form: 'marked' },
   { term: 'asshole', severity: 'flag', category: 'insult', form: 'bare' },
   { term: 'dick', severity: 'flag', category: 'insult', form: 'bare' },
   { term: 'idiot', severity: 'flag', category: 'insult', form: 'bare' },

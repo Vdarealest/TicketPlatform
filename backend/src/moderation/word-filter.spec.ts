@@ -68,6 +68,13 @@ describe('word filter', () => {
       'óc lợn',
       'tổ sư',
       'wtf',
+      'ngu',
+      'tổ chức ngu thật sự',
+      'nhân viên đần',
+      'bọn thiểu năng',
+      'thieu nang',
+      'đồ óc bã đậu',
+      'nguđần', // glued
     ])('%s', (text) => {
       expect(worst(text)).toBe('flag');
     });
@@ -84,7 +91,9 @@ describe('word filter', () => {
       'Xem vlog của nghệ sĩ rồi mới đi',
       'Tổ chức tệ, xếp hàng 2 tiếng, không đáng tiền',
       '100 người chen ở cổng B',
-      'Ngu Thanh Tam rất đáng nghe', // a name, not "ngu" the insult
+      'Âm thanh to nhức óc nhưng vui', // "óc" alone is fine
+      'Ngủ quên suýt trễ show',
+      'Ngù ngờ tìm cổng vào', // not "ngu"
       'Great show, would bake a cake for the band',
       'Ban tổ chức lừa đảo, không hoàn tiền', // a complaint, not abuse
       'Con chó nhà mình cũng thích nghe nhạc này', // a real dog
