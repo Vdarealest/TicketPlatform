@@ -1,5 +1,7 @@
+import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { v2 as cloudinary } from 'cloudinary';
 import dataSource from '../data-source';
 
 /**
@@ -18,7 +20,11 @@ import dataSource from '../data-source';
  * "seat map & benefits" images if it has neither yet and nobody has booked,
  * and is put at its venue (created from the place name) if it has none.
  *
- * Posters and images stay on the organiser's CDN (linked, not copied).
+ * Posters and "seat map & benefits" images are first linked to the
+ * organiser's CDN, then copied to our Cloudinary (folder vietix/1zone) when
+ * CLOUDINARY_* is set, so the site no longer depends on that CDN. Copying is
+ * idempotent: an image is named after its source URL, and links that already
+ * point at Cloudinary are left alone. Pass --no-copy to skip it.
  * Seat maps: for the events where 1zone publishes its seat list (row, number,
  * tier) the seats are real and the blocks are laid out from those numbers;
  * those tiers are sold seat by seat. Every other tier is standing admission.
@@ -349,6 +355,91 @@ async function upgrade(e: SourceEvent, eventId: number) {
   return true;
 }
 
+const CLOUDINARY_HOST = 'res.cloudinary.com';
+const COPY_FOLDER = 'vietix/1zone';
+/** Images uploaded at once. */
+const COPY_PARALLEL = 4;
+
+const onCloudinary = (url: string) => {
+  try {
+    return new URL(url).host === CLOUDINARY_HOST;
+  } catch {
+    return true; // a local /uploads path: nothing to copy
+  }
+};
+
+/**
+ * Copies the posters and seat-map images of the events this script added to
+ * Cloudinary and points the events at the copies. Cloudinary fetches each
+ * image from its URL itself. Returns how many links were changed and how
+ * many images could not be copied (those keep their old link).
+ */
+async function copyImagesToCloudinary() {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+  });
+  const events = await rows<{
+    id: number;
+    bannerUrl: string | null;
+    mapImages: string[] | null;
+  }>(
+    `SELECT id, "bannerUrl", "mapImages" FROM event WHERE description LIKE $1`,
+    [`%${SOURCE_NOTE}%`],
+  );
+
+  const sources = new Set<string>();
+  for (const e of events) {
+    if (e.bannerUrl && !onCloudinary(e.bannerUrl)) sources.add(e.bannerUrl);
+    for (const m of e.mapImages ?? []) if (!onCloudinary(m)) sources.add(m);
+  }
+
+  const copied = new Map<string, string>();
+  let failed = 0;
+  const queue = [...sources];
+  const worker = async () => {
+    for (let src = queue.shift(); src; src = queue.shift()) {
+      try {
+        const res = await cloudinary.uploader.upload(src, {
+          folder: COPY_FOLDER,
+          // Same source, same name: running again reuses the copy.
+          public_id: createHash('sha1').update(src).digest('hex').slice(0, 20),
+          overwrite: false,
+          resource_type: 'image',
+        });
+        copied.set(src, res.secure_url);
+      } catch (err) {
+        failed++;
+        const msg = (err as { message?: string }).message ?? String(err);
+        console.warn(`  could not copy ${src}: ${msg}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: COPY_PARALLEL }, worker));
+
+  let changed = 0;
+  for (const e of events) {
+    const banner =
+      e.bannerUrl && copied.has(e.bannerUrl)
+        ? copied.get(e.bannerUrl)!
+        : e.bannerUrl;
+    const maps = e.mapImages?.map((m) => copied.get(m) ?? m) ?? null;
+    if (
+      banner === e.bannerUrl &&
+      JSON.stringify(maps) === JSON.stringify(e.mapImages)
+    ) {
+      continue;
+    }
+    await rows(
+      `UPDATE event SET "bannerUrl" = $1, "mapImages" = $2 WHERE id = $3`,
+      [banner, maps ? JSON.stringify(maps) : null, e.id],
+    );
+    changed++;
+  }
+  return { images: copied.size, changed, failed };
+}
+
 async function main() {
   const production = process.argv.includes('--production');
   assertTarget(production);
@@ -457,6 +548,24 @@ async function main() {
         `skipped ${skipped} that already exist; ` +
         `placed ${placed} at their venue (${venues.size} venues).`,
     );
+
+    if (process.argv.includes('--no-copy')) {
+      console.log('Images: not copied (--no-copy).');
+    } else if (
+      !process.env.CLOUDINARY_CLOUD_NAME ||
+      !process.env.CLOUDINARY_API_KEY ||
+      !process.env.CLOUDINARY_API_SECRET
+    ) {
+      console.log('Images: CLOUDINARY_* is not set, left on the source CDN.');
+    } else {
+      const c = await copyImagesToCloudinary();
+      console.log(
+        `Images: ${c.images} copied to Cloudinary, ${c.changed} events now use the copies` +
+          (c.failed
+            ? `, ${c.failed} could not be copied (kept their link).`
+            : '.'),
+      );
+    }
   } finally {
     await dataSource.destroy();
   }
