@@ -8058,6 +8058,24 @@ button.tsp-error__link {
 .tsp-timeup__box h2 { margin: 0; font-size: 19px; font-weight: 800; }
 .tsp-timeup__box p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
 .tsp-timeup__box .tsp-reserve-btn { width: 100%; margin-top: 8px; background: #e02020; }
+.tsp-leave__actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+}
+.tsp-leave__actions > * { flex: 1; margin-top: 0 !important; }
+.tsp-leave__go {
+  padding: 12px 16px;
+  border: 1.5px solid var(--border-input);
+  border-radius: 12px;
+  background: var(--surface-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tsp-leave__go:hover { background: var(--surface-secondary); }
 
 /* ── Admin: review queue / banned words (app/admin/reviews) ── */
 .adm-bw-tabs {

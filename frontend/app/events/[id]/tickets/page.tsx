@@ -14,6 +14,7 @@ import TicketTypeCard from '@/components/tickets/TicketTypeCard';
 import GaTierRow from '@/components/tickets/GaTierRow';
 import SelectionTimer from '@/components/tickets/SelectionTimer';
 import GaQuantityDialog from '@/components/tickets/GaQuantityDialog';
+import LeaveGuard from '@/components/tickets/LeaveGuard';
 import SeatMap, { getZoneColor } from '@/components/tickets/SeatMap';
 import VenueSeatMap from '@/components/tickets/VenueSeatMap';
 import HallSeatMap, { isHallLayout } from '@/components/tickets/HallSeatMap';
@@ -512,6 +513,9 @@ export default function TicketSelectionPage() {
           <span>{gaOnly ? t.ts_hold_note_ga : t.ts_hold_note} {t.ts_secure_note}</span>
         </p>
       </div>
+
+      {/* Leaving with something chosen asks first */}
+      <LeaveGuard active={chosenCount > 0 && !timeUp} />
 
       {!timeUp && tickets.length > 0 && (
         <SelectionTimer
