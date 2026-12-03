@@ -8295,6 +8295,40 @@ textarea.adm-bw-input[rows="6"] { min-height: 150px; }
   font-size: 13px;
 }
 .adm-rf-tickets { max-width: 300px; }
+.admin-modal.adm-rf-preview { max-width: 680px; }
+.adm-rf-preview__meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.adm-rf-preview__meta dt { color: var(--text-tertiary); }
+.adm-rf-preview__meta dd { margin: 0; font-weight: 600; word-break: break-all; }
+.adm-rf-preview__note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+[data-theme="dark"] .adm-rf-preview__note { color: #fbbf24; }
+.adm-rf-preview__frame {
+  display: block;
+  width: 100%;
+  height: min(56vh, 620px);
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+  border-radius: 12px;
+  background: #f5f5fa;
+}
+.adm-rf-preview__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
 .adm-rf-email { font-size: 13px; margin-top: 4px; word-break: break-all; }
 .adm-rf-tickets .adm-rf-sub { white-space: normal; }
 

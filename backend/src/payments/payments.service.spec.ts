@@ -43,6 +43,10 @@ function setup() {
       async (_data: { to: string; tickets: unknown[] }) => undefined,
     ),
     sendRefundNotice: jest.fn(async (_data: Row) => undefined),
+    renderRefundNotice: jest.fn((data: Row) => ({
+      subject: `Hoàn tiền đơn ${data.orderId}`,
+      html: `<p>${data.accountLink ?? ''}</p>`,
+    })),
   };
   const service = new PaymentsService(
     reservationRepo as any,
@@ -872,6 +876,34 @@ describe('PaymentsService', () => {
       expect(paymentRepo.update).toHaveBeenCalledWith(7, {
         refundNotifiedAt: expect.any(Date),
       });
+    });
+
+    it('previews the email without sending it or making a link', async () => {
+      const { service, reservationRepo, paymentRepo, mail } = setup();
+      paymentRepo.findOne.mockResolvedValue(
+        flagged({
+          provider: 'VIETQR',
+          reservationIds: [1],
+          responseCode: 'CONFIRMED:0/1',
+        }),
+      );
+      reservationRepo.find.mockResolvedValue([
+        holdReservation(1, { status: 'EXPIRED' }),
+      ]);
+
+      const preview = await service.previewRefundNotice(7);
+
+      expect(preview).toMatchObject({
+        to: 'buyer@example.com',
+        subject: 'Hoàn tiền đơn VTX1',
+        newLink: true,
+      });
+      expect(mail.renderRefundNotice.mock.calls[0][0]).toMatchObject({
+        due: 200000,
+        accountLink: expect.stringContaining('/refund/'),
+      });
+      expect(mail.sendRefundNotice).not.toHaveBeenCalled();
+      expect(paymentRepo.update).not.toHaveBeenCalled();
     });
 
     it('takes the account once, normalised, and refuses bad input', async () => {

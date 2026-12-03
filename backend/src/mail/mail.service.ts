@@ -205,6 +205,20 @@ export class MailService {
    * so the email carries a one-time link to give a bank account.
    */
   async sendRefundNotice(data: RefundNoticeData): Promise<void> {
+    const { subject, html } = this.renderRefundNotice(data);
+    await this.transporter.sendMail({
+      from: this.from,
+      to: data.to,
+      subject,
+      html,
+    });
+  }
+
+  /** The refund email's subject and body, as sent (or previewed). */
+  renderRefundNotice(data: RefundNoticeData): {
+    subject: string;
+    html: string;
+  } {
     const esc = (v: string) =>
       v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     const money = (n: number) => `${n.toLocaleString('vi-VN')}₫`;
@@ -259,12 +273,7 @@ export class MailService {
 </body>
 </html>`;
 
-    await this.transporter.sendMail({
-      from: this.from,
-      to: data.to,
-      subject: `Hoàn tiền đơn ${data.orderId} - Vietix`,
-      html,
-    });
+    return { subject: `Hoàn tiền đơn ${data.orderId} - Vietix`, html };
   }
 
   async sendRaw(data: { to?: string; subject: string; html: string }) {

@@ -219,6 +219,11 @@ export class AdminController {
   }
 
   /** Emails the buyer again; a VietQR buyer gets a new link (the old one stops). */
+  @Get('refunds/:id/preview')
+  previewRefundNotice(@Param('id', ParseIntPipe) id: number) {
+    return this.paymentsService.previewRefundNotice(id);
+  }
+
   @Post('refunds/:id/notify')
   resendRefundNotice(@Param('id', ParseIntPipe) id: number) {
     return this.paymentsService.resendRefundNotice(id);

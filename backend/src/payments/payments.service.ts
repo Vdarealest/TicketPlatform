@@ -28,7 +28,7 @@ import { Payment } from './entities/payment.entity';
 import { TicketGateway } from '../websocket/gateways/ticket.gateway';
 import { VnpayService } from './vnpay.service';
 import { MomoService } from './momo.service';
-import { MailService } from '../mail/mail.service';
+import { MailService, RefundNoticeData } from '../mail/mail.service';
 import {
   Requester,
   ownsReservation,
@@ -154,6 +154,47 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
    * send it to; its raw token is returned (only its hash is stored).
    */
   async notifyRefund(payment: Payment): Promise<string | null> {
+    const notice = await this.refundNotice(payment);
+    if (!notice) return null;
+    const token = notice.needsLink ? newRefundToken() : null;
+
+    await this.paymentRepository.update(payment.id, {
+      refundNotifiedAt: new Date(),
+      ...(token ? { refundTokenHash: hashRefundToken(token) } : {}),
+    });
+    await this.mailService.sendRefundNotice(
+      this.withLink(notice.data, token && `${this.frontend()}/refund/${token}`),
+    );
+    return token;
+  }
+
+  private frontend() {
+    return process.env.FRONTEND_URL || 'http://localhost:3001';
+  }
+
+  /** The ETA line depends on whether the buyer still has to give an account. */
+  private withLink(
+    data: Omit<RefundNoticeData, 'eta' | 'accountLink'>,
+    link: string | null,
+  ): RefundNoticeData {
+    return {
+      ...data,
+      eta: link
+        ? 'trong 3 ngày làm việc kể từ khi bạn gửi số tài khoản'
+        : data.provider === 'VIETQR'
+          ? 'trong 3 ngày làm việc, về tài khoản bạn đã gửi'
+          : 'thường từ 3 đến 7 ngày làm việc, tuỳ ngân hàng hoặc ví',
+      accountLink: link ?? undefined,
+    };
+  }
+
+  /**
+   * What the refund email says, without sending it or touching the payment.
+   * needsLink: a VietQR buyer who has not given an account yet gets a new
+   * one-time link; once one is given, no new link, so a resent email
+   * cannot let anyone replace it. Null when there is no one to email.
+   */
+  private async refundNotice(payment: Payment) {
     const ids = payment.reservationIds.map(Number);
     const reservations = await this.reservationRepository.find({
       where: { id: In(ids) },
@@ -176,18 +217,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const lost = booked
       ? reservations.filter((r) => r.status !== 'CONFIRMED')
       : reservations;
-    const viaQr = payment.provider === 'VIETQR';
-    // Once the buyer has given an account, no new link: a resent email
-    // must not let anyone replace it.
-    const token = viaQr && !payment.refundInfoAt ? newRefundToken() : null;
-
-    await this.paymentRepository.update(payment.id, {
-      refundNotifiedAt: new Date(),
-      ...(token ? { refundTokenHash: hashRefundToken(token) } : {}),
-    });
-
-    const frontend = process.env.FRONTEND_URL || 'http://localhost:3001';
-    await this.mailService.sendRefundNotice({
+    const data = {
       to,
       orderId: payment.orderId,
       provider: payment.provider,
@@ -198,18 +228,12 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       due,
       paid: Number(payment.amount),
       partly: !!booked,
-      eta: token
-        ? 'trong 3 ngày làm việc kể từ khi bạn gửi số tài khoản'
-        : viaQr
-          ? 'trong 3 ngày làm việc, về tài khoản bạn đã gửi'
-          : 'thường từ 3 đến 7 ngày làm việc, tuỳ ngân hàng hoặc ví',
-      accountLink: token ? `${frontend}/refund/${token}` : undefined,
-    });
-    return token;
+    };
+    const needsLink = payment.provider === 'VIETQR' && !payment.refundInfoAt;
+    return { data, needsLink };
   }
 
-  /** For the admin: email the buyer again, awaiting the send. */
-  async resendRefundNotice(paymentId: number) {
+  private async refundToNotify(paymentId: number) {
     const payment = await this.paymentRepository.findOne({
       where: { id: paymentId, status: 'REFUND_REQUIRED' },
       relations: ['user'],
@@ -217,6 +241,31 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (!payment) {
       throw new NotFoundException('Không có khoản cần hoàn tiền này.');
     }
+    return payment;
+  }
+
+  /**
+   * For the admin: the email as it would go out now. A VietQR link is made
+   * only when sending, so the preview shows a placeholder in its place.
+   */
+  async previewRefundNotice(paymentId: number) {
+    const payment = await this.refundToNotify(paymentId);
+    const notice = await this.refundNotice(payment);
+    if (!notice) {
+      throw new BadRequestException('Đơn này không có email để gửi.');
+    }
+    const { subject, html } = this.mailService.renderRefundNotice(
+      this.withLink(
+        notice.data,
+        notice.needsLink ? `${this.frontend()}/refund/…` : null,
+      ),
+    );
+    return { to: notice.data.to, subject, html, newLink: notice.needsLink };
+  }
+
+  /** For the admin: email the buyer again, awaiting the send. */
+  async resendRefundNotice(paymentId: number) {
+    const payment = await this.refundToNotify(paymentId);
     await this.notifyRefund(payment);
     return { message: 'Đã gửi lại email cho khách.' };
   }

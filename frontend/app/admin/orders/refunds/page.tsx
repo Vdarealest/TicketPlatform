@@ -43,6 +43,16 @@ interface Refund {
 
 type View = 'REFUND_REQUIRED' | 'REFUNDED';
 
+/** The refund email as it would go out, for the admin to check first. */
+interface MailPreview {
+  refund: Refund;
+  to: string;
+  subject: string;
+  html: string;
+  /** A new one-time link is made on send (shown as a placeholder here). */
+  newLink: boolean;
+}
+
 const dueOf = (r: Refund) => r.due;
 
 /** Date over time, so the column stays narrow. */
@@ -76,7 +86,8 @@ export default function AdminRefunds() {
   const [bigQr, setBigQr] = useState<string | null>(null);
   const [info, setInfo] = useState('');
   // The send takes a few seconds (SMTP); the button says so meanwhile.
-  const [sending, setSending] = useState<number | null>(null);
+  const [sending, setSending] = useState(false);
+  const [preview, setPreview] = useState<MailPreview | null>(null);
 
   const fetchRows = useCallback(
     (v: View) => api.get<Refund[]>(`/admin/refunds?status=${v}`).then((res) => res.data),
@@ -114,20 +125,36 @@ export default function AdminRefunds() {
     }
   };
 
-  const resend = async (r: Refund) => {
+  /** Shows the email first; it goes out only from the preview. */
+  const openPreview = async (r: Refund) => {
     setBusy(r.id);
-    setSending(r.id);
     setError('');
     setInfo('');
     try {
-      await api.post(`/admin/refunds/${r.id}/notify`);
-      setRows((all) => all.map((x) => (x.id === r.id ? { ...x, notifiedAt: new Date().toISOString() } : x)));
-      setInfo(fmt(t.ad_rf_resent, { email: r.email ?? '' }));
+      const res = await api.get<Omit<MailPreview, 'refund'>>(`/admin/refunds/${r.id}/preview`);
+      setPreview({ refund: r, ...res.data });
     } catch (err) {
-      setError(apiErrorMessage(err, t.ad_rf_resend_fail));
+      setError(apiErrorMessage(err, t.ad_rf_preview_fail));
     } finally {
       setBusy(null);
-      setSending(null);
+    }
+  };
+
+  const send = async () => {
+    if (!preview) return;
+    const r = preview.refund;
+    setSending(true);
+    setError('');
+    try {
+      await api.post(`/admin/refunds/${r.id}/notify`);
+      setRows((all) => all.map((x) => (x.id === r.id ? { ...x, notifiedAt: new Date().toISOString() } : x)));
+      setInfo(fmt(t.ad_rf_resent, { email: preview.to }));
+      setPreview(null);
+    } catch (err) {
+      setError(apiErrorMessage(err, t.ad_rf_resend_fail));
+      setPreview(null);
+    } finally {
+      setSending(false);
     }
   };
 
@@ -258,9 +285,9 @@ export default function AdminRefunds() {
                           className="admin-btn admin-btn--sm admin-btn--ghost"
                           style={{ whiteSpace: 'nowrap' }}
                           disabled={busy === r.id}
-                          onClick={() => resend(r)}
+                          onClick={() => openPreview(r)}
                         >
-                          {sending === r.id ? t.rf_sending : t.ad_rf_resend}
+                          {r.notifiedAt ? t.ad_rf_resend : t.ad_rf_send_first}
                         </button>
                       )}
                       </div>
@@ -270,6 +297,39 @@ export default function AdminRefunds() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {preview && (
+        <div className="admin-modal-overlay" onClick={() => !sending && setPreview(null)}>
+          <div
+            className="admin-modal adm-rf-preview"
+            role="dialog"
+            aria-label={t.ad_rf_preview_title}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="admin-modal__header">
+              <h2 className="admin-modal__title">{t.ad_rf_preview_title}</h2>
+              <button className="admin-modal__close" onClick={() => setPreview(null)} disabled={sending} aria-label={t.ad_rf_cancel}>
+                <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
+              </button>
+            </div>
+            <dl className="adm-rf-preview__meta">
+              <dt>{t.ad_rf_preview_to}</dt><dd>{preview.to}</dd>
+              <dt>{t.ad_rf_preview_subject}</dt><dd>{preview.subject}</dd>
+            </dl>
+            {preview.newLink && <p className="adm-rf-preview__note">{t.ad_rf_preview_link_note}</p>}
+            {/* sandbox: the email's own links and styles stay inside the frame. */}
+            <iframe className="adm-rf-preview__frame" sandbox="" srcDoc={preview.html} title={preview.subject} />
+            <div className="adm-rf-preview__actions">
+              <button type="button" className="admin-btn admin-btn--ghost" onClick={() => setPreview(null)} disabled={sending}>
+                {t.ad_rf_cancel}
+              </button>
+              <button type="button" className="admin-btn admin-btn--primary" onClick={send} disabled={sending}>
+                {sending ? t.rf_sending : t.ad_rf_send}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
