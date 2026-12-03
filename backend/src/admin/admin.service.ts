@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, FindOptionsWhere } from 'typeorm';
+import { Repository, In, FindOptionsWhere, EntityManager } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 
 import { User } from '../users/entities/user.entity';
@@ -146,10 +146,18 @@ export class AdminService {
   // ─── Events CRUD ──────────────────────────────────────────────────────────
 
   async getEvents() {
-    return this.eventsRepo.find({
+    const events = await this.eventsRepo.find({
       relations: ['tickets', 'venue'],
       order: { startTime: 'DESC' },
     });
+    // The edit form opens from this list, and edits each tier's total.
+    const taken = await this.takenByTicket(
+      events.flatMap((e) => e.tickets.map((t) => t.id)),
+    );
+    return events.map((e) => ({
+      ...e,
+      tickets: e.tickets.map((t) => ({ ...t, taken: taken.get(t.id) ?? 0 })),
+    }));
   }
 
   async getEvent(id: number) {
@@ -158,7 +166,50 @@ export class AdminService {
       relations: ['tickets', 'tickets.seats'],
     });
     if (!event) throw new NotFoundException('Sự kiện không tồn tại.');
-    return event;
+    const taken = await this.takenByTicket(event.tickets.map((t) => t.id));
+    return {
+      ...event,
+      tickets: event.tickets.map((t) => ({
+        ...t,
+        taken: taken.get(t.id) ?? 0,
+      })),
+    };
+  }
+
+  /**
+   * Tickets of each tier someone holds or has bought. ticket.quantity counts
+   * only what is left, so a tier's total is quantity + taken.
+   */
+  private async takenByTicket(ticketIds: number[]) {
+    if (!ticketIds.length) return new Map<number, number>();
+    const rows = await this.reservationsRepo
+      .createQueryBuilder('r')
+      .select('r.ticketId', 'ticketId')
+      .addSelect('COUNT(*)', 'n')
+      .where('r.ticketId IN (:...ids)', { ids: ticketIds })
+      .andWhere("r.status IN ('HOLD', 'CONFIRMED')")
+      .groupBy('r.ticketId')
+      .getRawMany<{ ticketId: number; n: string }>();
+    return new Map(rows.map((r) => [Number(r.ticketId), Number(r.n)]));
+  }
+
+  /**
+   * Deleting a tier or event deletes its reservations, so it is refused while
+   * anyone holds or has paid for one of its tickets: those buyers' tickets
+   * and payments would vanish. Hiding the event (DRAFT) is the way to take
+   * it down then.
+   */
+  private async assertNothingSold(ticketIds: number[], what: string) {
+    const taken = [...(await this.takenByTicket(ticketIds)).values()].reduce(
+      (a, b) => a + b,
+      0,
+    );
+    if (taken > 0) {
+      throw new BadRequestException(
+        `Không thể xoá ${what}: đã có ${taken} vé đang được giữ hoặc đã bán. ` +
+          'Hãy chuyển sự kiện sang trạng thái Ẩn (bản nháp) thay vì xoá.',
+      );
+    }
   }
 
   async createEvent(data: {
@@ -295,6 +346,7 @@ export class AdminService {
     if (!event) throw new NotFoundException('Sự kiện không tồn tại.');
 
     const ticketIds = event.tickets.map((t) => t.id);
+    await this.assertNothingSold(ticketIds, 'sự kiện');
 
     if (ticketIds.length) {
       await this.reservationsRepo
@@ -422,39 +474,14 @@ export class AdminService {
     }
 
     if (data.quantity !== undefined) {
-      const quantity = Number(data.quantity);
-      if (!Number.isInteger(quantity) || quantity < 0) {
+      // The admin edits the tier's TOTAL (held + sold + left). The column
+      // stores what is left, which buyers lower and raise as they hold and
+      // release tickets, so it is recomputed under the same row lock their
+      // reservations take, from a count made inside that lock.
+      const total = Number(data.quantity);
+      if (!Number.isInteger(total) || total < 0) {
         throw new BadRequestException(
           'Số lượng vé phải là số nguyên không âm.',
-        );
-      }
-
-      if (ticket.seating === 'GENERAL') {
-        // No Seat rows to reconcile for GA — just refuse to set the
-        // remaining count below what's already held or sold.
-        const taken = await this.reservationsRepo.count({
-          where: {
-            ticket: { id: ticketId },
-            status: In(['HOLD', 'CONFIRMED']),
-          },
-        });
-        if (quantity < taken) {
-          throw new BadRequestException(
-            `Không thể giảm xuống ${quantity} vé — đã có ${taken} vé đang giữ hoặc đã bán.`,
-          );
-        }
-        patch.quantity = quantity;
-        if (Object.keys(patch).length) {
-          await this.ticketsRepo.update(ticketId, patch);
-        }
-        return this.getEvent(ticket.event.id);
-      }
-
-      const seats = ticket.seats || [];
-      const taken = seats.filter((s) => s.status !== 'AVAILABLE');
-      if (quantity < taken.length) {
-        throw new BadRequestException(
-          `Không thể giảm xuống ${quantity} vé — đã có ${taken.length} ghế đang giữ hoặc đã bán.`,
         );
       }
 
@@ -465,33 +492,54 @@ export class AdminService {
         !!ticket.event?.seatLayout?.sections?.length ||
         !!ticket.event?.venue?.layout?.sections?.length;
 
-      const delta = quantity - seats.length;
-
-      if (!usesLayout && delta > 0) {
-        const maxRow = await this.seatsRepo
-          .createQueryBuilder('s')
-          .innerJoin('s.ticket', 't')
-          .where('t.eventId = :eventId', { eventId: ticket.event.id })
-          .select('MAX(s.row)', 'max')
-          .getRawOne<{ max: number | null }>();
-        await this.generateSeats(
-          {
-            ...ticket,
-            type: patch.type ?? ticket.type,
-            quantity: delta,
+      await this.ticketsRepo.manager.transaction(async (m) => {
+        await m
+          .createQueryBuilder(Ticket, 't')
+          .setLock('pessimistic_write')
+          .where('t.id = :id', { id: ticketId })
+          .getOne();
+        const taken = await m.count(Reservation, {
+          where: {
+            ticket: { id: ticketId },
+            status: In(['HOLD', 'CONFIRMED']),
           },
-          Number(maxRow?.max || 0),
-        );
-      } else if (!usesLayout && delta < 0) {
-        // Drop free seats only, from the far end of the grid inwards, so the
-        // low-numbered seats people expect to keep are the last to go.
-        const free = seats
-          .filter((s) => s.status === 'AVAILABLE')
-          .sort((a, b) => b.row - a.row || b.col - a.col);
-        await this.seatsRepo.remove(free.slice(0, -delta));
-      }
+        });
+        if (total < taken) {
+          throw new BadRequestException(
+            `Không thể giảm xuống ${total} vé — đã có ${taken} vé đang giữ hoặc đã bán.`,
+          );
+        }
 
-      patch.quantity = quantity;
+        if (ticket.seating === 'SEATED' && !usesLayout) {
+          const seats = await m.find(Seat, {
+            where: { ticket: { id: ticketId } },
+          });
+          const delta = total - seats.length;
+          if (delta > 0) {
+            const maxRow = await m
+              .createQueryBuilder(Seat, 's')
+              .innerJoin('s.ticket', 't')
+              .where('t.eventId = :eventId', { eventId: ticket.event.id })
+              .select('MAX(s.row)', 'max')
+              .getRawOne<{ max: number | null }>();
+            await this.generateSeats(
+              { ...ticket, type: patch.type ?? ticket.type, quantity: delta },
+              Number(maxRow?.max || 0),
+              m,
+            );
+          } else if (delta < 0) {
+            // Drop free seats only, from the far end of the grid inwards, so
+            // the low-numbered seats people expect to keep are the last to go.
+            const free = seats
+              .filter((s) => s.status === 'AVAILABLE')
+              .sort((a, b) => b.row - a.row || b.col - a.col);
+            await m.remove(free.slice(0, -delta));
+          }
+        }
+
+        await m.update(Ticket, ticketId, { ...patch, quantity: total - taken });
+      });
+      return this.getEvent(ticket.event.id);
     }
 
     if (Object.keys(patch).length) {
@@ -507,6 +555,7 @@ export class AdminService {
       relations: ['seats', 'event'],
     });
     if (!ticket) throw new NotFoundException('Loại vé không tồn tại.');
+    await this.assertNothingSold([ticketId], 'loại vé này');
 
     await this.reservationsRepo
       .createQueryBuilder()
@@ -899,7 +948,11 @@ export class AdminService {
     return out;
   }
 
-  private async generateSeats(ticket: Ticket, rowOffset = 0): Promise<number> {
+  private async generateSeats(
+    ticket: Ticket,
+    rowOffset = 0,
+    m: EntityManager = this.seatsRepo.manager,
+  ): Promise<number> {
     const qty = ticket.quantity;
     if (qty <= 0) return 0;
 
@@ -934,7 +987,7 @@ export class AdminService {
       }
     }
 
-    await this.seatsRepo.save(seats);
+    await m.save(seats);
     return rows;
   }
 

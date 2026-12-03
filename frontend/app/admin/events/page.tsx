@@ -8,9 +8,13 @@ import { resolveImageUrl } from '../../../lib/image';
 import { useTranslation, translateCategory } from '../../../lib/i18n';
 
 interface Ticket {
+  // quantity: tickets left. taken (admin event detail only): held or sold.
   id: number; type: string; price: number; quantity: number; seating?: 'SEATED' | 'GENERAL';
-  description?: string | null; color?: string | null;
+  description?: string | null; color?: string | null; taken?: number;
 }
+
+/** A tier's size as the admin thinks of it: left + held + sold. */
+const tierTotal = (t: Ticket) => t.quantity + (t.taken ?? 0);
 interface EventItem {
   id: number; title: string; location: string; category: string; bannerUrl: string;
   bannerFocusX: number; bannerFocusY: number;
@@ -27,8 +31,9 @@ interface TicketInput { type: string; price: string; quantity: string; seating: 
 // after seats (or GA holds) already exist would orphan data, so it's fixed
 // at creation and just displayed, not editable.
 interface ExistingTicketInput {
+  // quantity here is the tier's total; taken is how many are held or sold.
   id: number; type: string; price: string; quantity: string; seating?: 'SEATED' | 'GENERAL';
-  description: string; color: string;
+  description: string; color: string; taken: number;
 }
 
 /** The tier's colour; empty means the automatic one (seat map or palette). */
@@ -140,8 +145,8 @@ export default function AdminEvents() {
     // tiers would swap places after every save.
     const saved = [...(ev.tickets || [])].sort((a, b) => a.id - b.id);
     setExistingTickets(saved.map((t) => ({
-      id: t.id, type: t.type, price: String(t.price), quantity: String(t.quantity), seating: t.seating,
-      description: t.description ?? '', color: t.color ?? '',
+      id: t.id, type: t.type, price: String(t.price), quantity: String(tierTotal(t)), seating: t.seating,
+      description: t.description ?? '', color: t.color ?? '', taken: t.taken ?? 0,
     })));
     originalTickets.current = Object.fromEntries(saved.map((t) => [t.id, t]));
     setShowModal(true);
@@ -199,7 +204,7 @@ export default function AdminEvents() {
           const patch: Record<string, string | number | null> = {};
           if (t.type !== before.type) patch.type = t.type;
           if (Number(t.price) !== before.price) patch.price = Number(t.price);
-          if (Number(t.quantity) !== before.quantity) patch.quantity = Number(t.quantity);
+          if (Number(t.quantity) !== tierTotal(before)) patch.quantity = Number(t.quantity);
           if (t.description.trim() !== (before.description ?? '')) patch.description = t.description.trim();
           if (t.color !== (before.color ?? '')) patch.color = t.color || null;
           if (Object.keys(patch).length) {
@@ -565,11 +570,17 @@ export default function AdminEvents() {
                         <input
                           className="admin-form-input"
                           type="number"
+                          min={tk.taken}
                           value={tk.quantity}
                           onChange={(e) => updateExistingTicket(tk.id, 'quantity', e.target.value)}
                           placeholder={t.ad_ev_ticket_qty_ph}
-                          style={{ width: 70 }}
+                          title={`${t.ad_ev_ticket_taken}: ${tk.taken}`}
+                          aria-describedby={`taken-${tk.id}`}
+                          style={{ width: 88 }}
                         />
+                        <span id={`taken-${tk.id}`} className="admin-ticket-taken">
+                          {t.ad_ev_ticket_taken}: {tk.taken}
+                        </span>
                         <TierColor value={tk.color} onChange={(v) => updateExistingTicket(tk.id, 'color', v)} />
                         {/* Fixed at creation — see the ExistingTicketInput comment for why
                             this isn't editable. */}
