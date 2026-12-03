@@ -7,6 +7,17 @@ import api, { apiErrorMessage } from '../../../lib/api';
 import { formatCurrencyVND } from '../../../lib/format';
 import { resolveImageUrl } from '../../../lib/image';
 import { useTranslation, translateCategory, fmt } from '../../../lib/i18n';
+import { effectiveSaleStatus } from '../../../lib/eventStatus';
+
+const EVENT_FILTERS = ['all', 'onsale', 'upcoming', 'draft', 'ended', 'noseats'] as const;
+type EventFilter = (typeof EVENT_FILTERS)[number];
+type EventState = 'onsale' | 'upcoming' | 'draft' | 'ended';
+/** Where an event stands now, as buyers see it (an UPCOMING event past its sale time is on sale). */
+const stateOf = (ev: { status?: string | null; saleOpenAt?: string | null; endTime?: string | null }): EventState =>
+  ({ ON_SALE: 'onsale', UPCOMING: 'upcoming', DRAFT: 'draft', ENDED: 'ended' } as const)[effectiveSaleStatus(ev)];
+/** Lower case, no accents: "Hòa Bình" is found by "hoa binh". */
+const searchKey = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
 
 interface Ticket {
   // quantity: tickets left. taken (admin event detail only): held or sold.
@@ -113,6 +124,8 @@ export default function AdminEvents() {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [venues, setVenues] = useState<VenueOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [stateFilter, setStateFilter] = useState<EventFilter>('all');
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -309,6 +322,17 @@ export default function AdminEvents() {
   const updateExistingTicket = (id: number, field: 'type' | 'price' | 'quantity' | 'description' | 'color', val: string) =>
     setExistingTickets((list) => list.map((t) => (t.id === id ? { ...t, [field]: val } : t)));
 
+  const counts = Object.fromEntries(EVENT_FILTERS.map((f) => [f, 0])) as Record<EventFilter, number>;
+  for (const ev of events) {
+    counts.all++;
+    counts[stateOf(ev)]++;
+    if (seatless(ev.tickets).length) counts.noseats++;
+  }
+  const q = searchKey(query.trim());
+  const shown = events.filter((ev) =>
+    (stateFilter === 'all' || (stateFilter === 'noseats' ? seatless(ev.tickets).length > 0 : stateOf(ev) === stateFilter))
+    && (!q || String(ev.id) === q || searchKey(`${ev.title} ${ev.location} ${ev.venue?.name ?? ''}`).includes(q)));
+
   if (loading) return <div className="admin-loading"><div className="edp-spinner" /></div>;
 
   return (
@@ -321,14 +345,46 @@ export default function AdminEvents() {
         </button>
       </div>
 
+      <div className="adm-toolbar">
+        <input
+          type="search"
+          className="admin-form-input adm-toolbar__search"
+          placeholder={t.ad_ev_search_ph}
+          aria-label={t.ad_ev_search_ph}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="adm-toolbar__chips" role="group" aria-label={t.ad_ev_filter_label}>
+          {EVENT_FILTERS.map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={stateFilter === f}
+              className={`admin-btn admin-btn--sm ${stateFilter === f ? 'admin-btn--primary' : 'admin-btn--ghost'}`}
+              onClick={() => setStateFilter(f)}
+            >
+              {t[`ad_ev_f_${f}`]} <span className="adm-toolbar__n">{counts[f]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       {events.length === 0 ? (
         <div className="admin-empty">{t.ad_ev_empty}</div>
+      ) : shown.length === 0 ? (
+        <div className="admin-empty">{t.ad_ev_no_match}</div>
       ) : (
         <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead><tr><th style={{ textAlign: 'center' }} title={t.ad_ev_banner_col_title}>{t.ad_th_banner}</th><th>ID</th><th>{t.ad_th_event}</th><th>{t.ad_th_location}</th><th>{t.ad_th_category}</th><th>{t.ad_th_when}</th><th>{t.ad_th_created}</th><th>{t.ad_th_ticket_type}</th><th style={{ textAlign: 'right' }}>{t.ad_th_actions}</th></tr></thead>
+          <table className="admin-table adm-ev-table">
+            <thead><tr><th style={{ textAlign: 'center' }} title={t.ad_ev_banner_col_title}>{t.ad_th_banner}</th><th>{t.ad_th_event}</th><th>{t.ad_th_location}</th><th>{t.ad_th_when}</th><th>{t.ad_th_ticket_type}</th><th style={{ textAlign: 'right' }}>{t.ad_th_actions}</th></tr></thead>
             <tbody>
-              {events.map((ev) => (
+              {shown.map((ev) => {
+                const state = stateOf(ev);
+                const prices = (ev.tickets ?? []).map((tk) => Number(tk.price));
+                const lo = prices.length ? Math.min(...prices) : 0;
+                const hi = prices.length ? Math.max(...prices) : 0;
+                const seated = (ev.tickets ?? []).some((tk) => tk.seating !== 'GENERAL');
+                return (
                 <tr key={ev.id}>
                   <td style={{ textAlign: 'center' }}>
                     <button
@@ -343,44 +399,54 @@ export default function AdminEvents() {
                       </svg>
                     </button>
                   </td>
-                  <td style={{ fontWeight: 600 }}>{ev.id}</td>
                   <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      {ev.bannerUrl && <img src={resolveImageUrl(ev.bannerUrl)} alt="" style={{ width: 48, height: 32, borderRadius: 6, objectFit: 'cover', objectPosition: `${ev.bannerFocusX ?? 50}% ${ev.bannerFocusY ?? 50}%` }} />}
+                    <div className="adm-ev-cell">
+                      {ev.bannerUrl
+                        ? <img src={resolveImageUrl(ev.bannerUrl)} alt="" className="adm-ev-cell__img" style={{ objectPosition: `${ev.bannerFocusX ?? 50}% ${ev.bannerFocusY ?? 50}%` }} />
+                        : <span className="adm-ev-cell__img" aria-hidden="true" />}
                       <div style={{ minWidth: 0 }}>
-                        <span style={{ fontWeight: 600, color: 'var(--text-primary)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{ev.title}</span>
-                        {ev.status === 'DRAFT' && <span className="adm-status adm-status--draft">{t.ad_ev_status_draft}</span>}
-                        {ev.status === 'UPCOMING' && <span className="adm-status adm-status--upcoming">{t.ad_ev_status_upcoming}</span>}
-                        {seatless(ev.tickets).length > 0 && (
-                          <span
-                            className="adm-status adm-status--noseats"
-                            title={fmt(t.ad_ev_no_seats_title, { names: seatless(ev.tickets).map((x) => x.type).join(', ') })}
-                          >
-                            {t.ad_ev_no_seats}
-                          </span>
-                        )}
+                        <Link href={`/events/${ev.id}`} target="_blank" className="adm-ev-cell__title" title={ev.title}>{ev.title}</Link>
+                        <div className="adm-ev-cell__meta">
+                          <span className={`adm-status adm-status--${state}`}>{t[`ad_ev_f_${state}`]}</span>
+                          {seatless(ev.tickets).length > 0 && (
+                            <span
+                              className="adm-status adm-status--noseats"
+                              title={fmt(t.ad_ev_no_seats_title, { names: seatless(ev.tickets).map((x) => x.type).join(', ') })}
+                            >
+                              {t.ad_ev_no_seats}
+                            </span>
+                          )}
+                          <span>#{ev.id} · {translateCategory(ev.category || 'Khác', lang)}</span>
+                        </div>
                       </div>
                     </div>
                   </td>
-                  <td>
-                    <div>{ev.location}</div>
-                    {ev.venue && <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{ev.venue.name}</span>}
+                  <td className="adm-ev-where" title={ev.location}>
+                    <div>{ev.venue?.name ?? ev.location}</div>
+                    {ev.venue && <span>{ev.location}</span>}
                   </td>
-                  <td><span style={{ fontSize: 11, background: 'rgba(224, 32, 32, 0.08)', color: '#e02020', borderRadius: 6, padding: '2px 8px', fontWeight: 600 }}>{translateCategory(ev.category || 'Khác', lang)}</span></td>
-                  <td style={{ fontSize: 12, color: '#9ea5ad' }}>{new Date(ev.startTime).toLocaleDateString('vi-VN')}</td>
-                  <td style={{ fontSize: 12, color: '#9ea5ad' }}>{ev.createdAt ? new Date(ev.createdAt).toLocaleDateString('vi-VN') : '—'}</td>
-                  <td>{ev.tickets?.map((tk) => (
-                    <span key={tk.id} style={{ display: 'inline-block', fontSize: 11, background: 'var(--surface-tertiary)', borderRadius: 6, padding: '2px 8px', marginRight: 4, marginBottom: 2, fontWeight: 500 }}>{tk.type}: {formatCurrencyVND(tk.price)}</span>
-                  ))}</td>
+                  <td style={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{new Date(ev.startTime).toLocaleDateString('vi-VN')}</td>
+                  <td
+                    style={{ fontSize: 12.5, whiteSpace: 'nowrap' }}
+                    title={(ev.tickets ?? []).map((tk) => `${tk.type}: ${formatCurrencyVND(tk.price)}`).join('\n')}
+                  >
+                    <div style={{ fontWeight: 600 }}>{fmt(t.ad_ev_tiers_n, { n: ev.tickets?.length ?? 0 })}</div>
+                    {prices.length > 0 && (
+                      <span style={{ color: 'var(--text-tertiary)' }}>
+                        {lo === hi ? formatCurrencyVND(lo) : `${formatCurrencyVND(lo)} – ${formatCurrencyVND(hi)}`}
+                      </span>
+                    )}
+                  </td>
                   <td style={{ textAlign: 'right' }}>
-                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                      <Link href={`/admin/events/${ev.id}/seats`} className="admin-btn admin-btn--ghost admin-btn--sm" style={{ textDecoration: 'none' }}>{t.ad_ev_seats_link}</Link>
+                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', whiteSpace: 'nowrap' }}>
+                      {seated && <Link href={`/admin/events/${ev.id}/seats`} className="admin-btn admin-btn--ghost admin-btn--sm" style={{ textDecoration: 'none' }}>{t.ad_ev_seats_link}</Link>}
                       <button className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openEdit(ev)}>{t.ad_edit}</button>
                       <button className="admin-btn admin-btn--danger admin-btn--sm" onClick={() => handleDelete(ev.id)}>{t.ad_delete}</button>
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

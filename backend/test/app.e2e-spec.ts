@@ -626,6 +626,20 @@ describe('Vietix API (e2e)', () => {
           message: 'Hello',
         })
         .expect(201);
+      // Only an admin deletes a message.
+      const [sent] = await db.query(
+        `SELECT id FROM contact_message WHERE email = 'a@example.com' ORDER BY id DESC LIMIT 1`,
+      );
+      // (Everyone in this block is an admin: see beforeAll.)
+      await api().delete(`/contact/${sent.id}`).expect(401);
+      await api()
+        .delete(`/contact/${sent.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      await api()
+        .delete(`/contact/${sent.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
       await api()
         .post('/contact')
         .send({
@@ -801,6 +815,37 @@ describe('Vietix API (e2e)', () => {
           content: orderId,
         })
         .expect(201);
+
+      // The admin sees the order in full, and never a password hash.
+      await db.query(`UPDATE "user" SET role = 'ADMIN' WHERE email = $1`, [
+        email,
+      ]);
+      const asAdmin = { Authorization: `Bearer ${token}` };
+      const list = await api().get('/admin/orders').set(asAdmin).expect(200);
+      expect(JSON.stringify(list.body)).not.toContain('password');
+      const detail = await api()
+        .get(`/admin/orders/${reservationIds[0]}`)
+        .set(asAdmin)
+        .expect(200);
+      expect(detail.body).toMatchObject({
+        status: 'CONFIRMED',
+        seat: 'A3',
+        guestEmail: 'vietqr@example.com',
+        ticket: { id: ticketId, type: 'VIP', price: 500000 },
+      });
+      expect(detail.body.confirmationCode).toEqual(expect.any(String));
+      expect(detail.body.payments).toEqual([
+        expect.objectContaining({
+          orderId,
+          provider: 'VIETQR',
+          amount,
+          status: 'SUCCESS',
+        }),
+      ]);
+      await api().get('/admin/orders/999999').set(asAdmin).expect(404);
+      await db.query(`UPDATE "user" SET role = 'USER' WHERE email = $1`, [
+        email,
+      ]);
 
       // Undo the sale so the seat-hold tests below start from 3 free seats.
       await db.query(`DELETE FROM reservation WHERE "seatId" = $1`, [

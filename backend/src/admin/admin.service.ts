@@ -5,7 +5,14 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, Not, FindOptionsWhere, EntityManager } from 'typeorm';
+import {
+  Repository,
+  In,
+  Not,
+  FindOptionsWhere,
+  EntityManager,
+  MoreThanOrEqual,
+} from 'typeorm';
 import * as bcrypt from 'bcrypt';
 
 import { User } from '../users/entities/user.entity';
@@ -33,6 +40,10 @@ const ZONE_COLORS = [
   '#ec4899',
 ];
 
+/** What the admin sees of a buyer's account. */
+const buyerOf = (u: User | null | undefined) =>
+  u ? { id: u.id, email: u.email, name: u.name ?? null } : null;
+
 @Injectable()
 export class AdminService {
   constructor(
@@ -52,6 +63,28 @@ export class AdminService {
   async getDashboardStats() {
     const totalUsers = await this.usersRepo.count();
     const totalEvents = await this.eventsRepo.count();
+
+    // Events by where they stand now, the way the public site sees them:
+    // an UPCOMING event whose sale time has come is on sale, anything past
+    // its end has ended whatever its stored status.
+    const now = Date.now();
+    const eventsByState = { onSale: 0, upcoming: 0, ended: 0, draft: 0 };
+    for (const e of await this.eventsRepo.find({
+      select: ['id', 'status', 'saleOpenAt', 'endTime'],
+    })) {
+      if (e.status === 'DRAFT') eventsByState.draft++;
+      else if (e.endTime && new Date(e.endTime).getTime() <= now)
+        eventsByState.ended++;
+      else if (
+        e.status === 'ON_SALE' ||
+        (e.saleOpenAt && e.saleOpenAt.getTime() <= now)
+      )
+        eventsByState.onSale++;
+      else eventsByState.upcoming++;
+    }
+    const newUsers7d = await this.usersRepo.count({
+      where: { createdAt: MoreThanOrEqual(new Date(now - 7 * 864e5)) },
+    });
     const totalReservations = await this.reservationsRepo.count();
 
     const confirmedReservations = await this.reservationsRepo.count({
@@ -140,6 +173,8 @@ export class AdminService {
     return {
       totalUsers,
       totalEvents,
+      eventsByState,
+      newUsers7d,
       totalReservations,
       confirmedReservations,
       totalRevenue: Number(revenueResult?.total || 0),
@@ -959,11 +994,88 @@ export class AdminService {
   async getOrders(status?: string) {
     const where: FindOptionsWhere<Reservation> = status ? { status } : {};
 
-    return this.reservationsRepo.find({
+    const rows = await this.reservationsRepo.find({
       where,
       relations: ['user', 'ticket', 'ticket.event', 'seat'],
       order: { createdAt: 'DESC' },
     });
+    // The buyer's id, email and name only: never the password hash.
+    return rows.map((r) => ({ ...r, user: buyerOf(r.user) }));
+  }
+
+  /**
+   * One order line in full: the buyer, the ticket and seat, and every
+   * payment that covered it (a hold can be paid for more than once, e.g.
+   * a transfer that arrived after the hold had expired), with the other
+   * tickets bought in the same payment.
+   */
+  async getOrder(id: number) {
+    const r = await this.reservationsRepo.findOne({
+      where: { id },
+      relations: ['user', 'ticket', 'ticket.event', 'seat'],
+    });
+    if (!r) throw new NotFoundException('Không tìm thấy đơn.');
+    const payments = await this.paymentsRepo
+      .createQueryBuilder('p')
+      .where(`:id = ANY(string_to_array(p."reservationIds", ','))`, {
+        id: String(id),
+      })
+      .orderBy('p.createdAt', 'DESC')
+      .getMany();
+    const ids = [
+      ...new Set(payments.flatMap((p) => p.reservationIds.map(Number))),
+    ];
+    const lines = ids.length
+      ? await this.reservationsRepo.find({
+          where: { id: In(ids) },
+          relations: ['ticket', 'seat'],
+          order: { id: 'ASC' },
+        })
+      : [r];
+    return {
+      id: r.id,
+      status: r.status,
+      createdAt: r.createdAt,
+      expiresAt: r.expiresAt,
+      confirmationCode: r.confirmationCode ?? null,
+      buyer: buyerOf(r.user),
+      guestEmail: r.guestEmail,
+      event: r.ticket?.event
+        ? {
+            id: r.ticket.event.id,
+            title: r.ticket.event.title,
+            startTime: r.ticket.event.startTime,
+            location: r.ticket.event.location,
+          }
+        : null,
+      ticket: r.ticket
+        ? {
+            id: r.ticket.id,
+            type: r.ticket.type,
+            price: Number(r.ticket.price),
+          }
+        : null,
+      seat: r.seat?.label ?? null,
+      payments: payments.map((p) => ({
+        orderId: p.orderId,
+        provider: p.provider,
+        amount: Number(p.amount),
+        status: p.status,
+        createdAt: p.createdAt,
+        updatedAt: p.updatedAt,
+        bankTranNo: p.bankTranNo ?? null,
+        refundNotifiedAt: p.refundNotifiedAt,
+        refundInfoAt: p.refundInfoAt,
+      })),
+      lines: lines.map((x) => ({
+        id: x.id,
+        status: x.status,
+        type: x.ticket?.type ?? null,
+        price: x.ticket ? Number(x.ticket.price) : null,
+        seat: x.seat?.label ?? null,
+        confirmationCode: x.confirmationCode ?? null,
+      })),
+    };
   }
 
   // ─── Seat Layout Designer ────────────────────────────────────────────────

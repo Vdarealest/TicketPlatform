@@ -8483,3 +8483,45 @@ textarea.adm-bw-input[rows="6"] { min-height: 150px; }
 .admin-ticket-seats--none { color: #b45309; background: rgba(245, 158, 11, 0.12); }
 .adm-status--noseats { background: rgba(245, 158, 11, 0.14); color: #b45309; margin-left: 4px; }
 [data-theme="dark"] .adm-status--noseats { color: #fbbf24; }
+
+/* ── Admin list toolbar: search + status chips ── */
+.adm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 18px; }
+.adm-toolbar__search { flex: 0 1 320px; min-width: 220px; }
+.adm-toolbar__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.adm-toolbar__n { opacity: .6; font-weight: 500; margin-left: 2px; }
+
+/* ── Admin events table ── */
+.adm-status--draft, .adm-status--upcoming, .adm-status--onsale, .adm-status--ended { margin-top: 0; }
+.adm-status--onsale { background: rgba(16, 185, 129, 0.12); color: #047857; }
+.adm-status--ended { background: #f1f2f4; color: #9ca3af; }
+.adm-ev-table td { vertical-align: middle; }
+.adm-ev-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.adm-ev-cell__img { width: 64px; height: 40px; border-radius: 8px; object-fit: cover; flex-shrink: 0; background: var(--surface-tertiary); display: block; }
+.adm-ev-cell__title { display: block; max-width: 260px; font-weight: 600; color: var(--text-primary); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-ev-cell__title:hover { text-decoration: underline; }
+.adm-ev-cell__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 11.5px; color: var(--text-tertiary); }
+.adm-ev-cell__meta .adm-status--noseats { margin-left: 0; }
+.adm-ev-where { max-width: 190px; font-size: 13px; }
+.adm-ev-where > div, .adm-ev-where > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-ev-where > span { font-size: 11.5px; color: var(--text-tertiary); margin-top: 2px; }
+.adm-ev-table th, .adm-ev-table td { padding-left: 10px; padding-right: 10px; }
+
+/* ── Admin orders: clickable rows + detail dialog ── */
+.adm-row-link { cursor: pointer; }
+.adm-row-link:hover td { background: var(--surface-secondary, #f7f8fa); }
+.adm-row-link__btn { all: unset; cursor: pointer; font-weight: 700; color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(0,0,0,.2); }
+.adm-row-link__btn:focus-visible { outline: 2px solid #e02020; outline-offset: 2px; border-radius: 3px; }
+.od-modal { max-width: 640px; }
+.od-grid { display: grid; grid-template-columns: 130px 1fr; gap: 10px 16px; margin: 4px 0 18px; font-size: 13.5px; }
+.od-grid dt { color: var(--text-tertiary); font-weight: 500; }
+.od-grid dd { margin: 0; color: var(--text-primary); min-width: 0; overflow-wrap: anywhere; }
+.od-grid a, .od-pay a { color: #e02020; font-weight: 600; text-decoration: none; }
+.od-grid a:hover, .od-pay a:hover { text-decoration: underline; }
+.od-muted { color: var(--text-tertiary); font-size: 12.5px; }
+.od-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.od-h { font-size: 14px; font-weight: 700; margin: 6px 0 10px; color: var(--text-primary); }
+.od-pay { border: 1px solid var(--border-input); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; display: grid; gap: 4px; font-size: 13px; }
+.od-pay__top, .od-pay__row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.od-lines { width: 100%; border-collapse: collapse; font-size: 13px; }
+.od-lines td { padding: 6px 8px; border-top: 1px solid var(--border-input); }
+.od-lines__me td { background: rgba(224, 32, 32, 0.05); font-weight: 600; }

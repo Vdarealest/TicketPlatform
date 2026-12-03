@@ -5,6 +5,11 @@ import api from '../../../lib/api';
 import { formatCurrencyVND } from '../../../lib/format';
 import { useTranslation, fmt, type TranslationKey } from '../../../lib/i18n';
 import OrderTabs from './OrderTabs';
+import OrderDetail from './OrderDetail';
+
+/** Lower case, no accents, so "khoi vu" finds "KHÔI VŨ". */
+const searchKey = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
 
 interface OrderItem {
   id: number;
@@ -50,6 +55,8 @@ export default function AdminOrders() {
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('');
+  const [query, setQuery] = useState('');
+  const [openId, setOpenId] = useState<number | null>(null);
 
   const load = (status?: string) => {
     setLoading(true);
@@ -68,6 +75,11 @@ export default function AdminOrders() {
     load(status || undefined);
   };
 
+  const q = searchKey(query.trim().replace(/^#/, ''));
+  const shown = !q ? orders : orders.filter((o) =>
+    String(o.id) === q
+    || searchKey(`${o.user?.email ?? ''} ${o.guestEmail ?? ''} ${o.ticket?.event?.title ?? ''} ${o.ticket?.type ?? ''} ${o.seat?.label ?? ''}`).includes(q));
+
   return (
     <>
       <div className="admin-page-header">
@@ -78,7 +90,16 @@ export default function AdminOrders() {
       </div>
       <OrderTabs />
 
-      <div style={{ display: 'flex', gap: 6, marginBottom: 20, flexWrap: 'wrap' }}>
+      <div className="adm-toolbar">
+        <input
+          type="search"
+          className="admin-form-input adm-toolbar__search"
+          placeholder={t.ad_or_search_ph}
+          aria-label={t.ad_or_search_ph}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="adm-toolbar__chips">
         {STATUS_OPTIONS.map((opt) => (
           <button
             key={opt.value}
@@ -88,13 +109,14 @@ export default function AdminOrders() {
             {t[opt.labelKey]}
           </button>
         ))}
+        </div>
       </div>
 
       {loading ? (
         <div className="admin-loading">
           <div className="edp-spinner" />
         </div>
-      ) : orders.length === 0 ? (
+      ) : shown.length === 0 ? (
         <div className="admin-empty">{t.ad_or_empty}</div>
       ) : (
         <div className="admin-table-wrap">
@@ -112,9 +134,13 @@ export default function AdminOrders() {
               </tr>
             </thead>
             <tbody>
-              {orders.map((o) => (
-                <tr key={o.id}>
-                  <td style={{ fontWeight: 600 }}>{o.id}</td>
+              {shown.map((o) => (
+                <tr key={o.id} className="adm-row-link" onClick={() => setOpenId(o.id)}>
+                  <td style={{ fontWeight: 600 }}>
+                    <button type="button" className="adm-row-link__btn" onClick={(e) => { e.stopPropagation(); setOpenId(o.id); }} aria-label={`${t.ad_od_title} #${o.id}`}>
+                      {o.id}
+                    </button>
+                  </td>
                   <td>{o.user?.email || o.guestEmail || '—'}</td>
                   <td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {o.ticket?.event?.title || '—'}
@@ -140,6 +166,7 @@ export default function AdminOrders() {
           </table>
         </div>
       )}
+      {openId !== null && <OrderDetail id={openId} onClose={() => setOpenId(null)} />}
     </>
   );
 }

@@ -224,6 +224,11 @@ export class AdminController {
     return this.adminService.getOrders(status);
   }
 
+  @Get('orders/:id')
+  getOrder(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.getOrder(id);
+  }
+
   // ─── Refunds ──────────────────────────────────────────────────────────────
 
   @Get('refunds')

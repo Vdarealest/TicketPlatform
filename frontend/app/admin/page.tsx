@@ -13,6 +13,8 @@ import { useTranslation, fmt, type TranslationKey } from '../../lib/i18n';
 interface DashboardData {
   totalUsers: number;
   totalEvents: number;
+  eventsByState: { onSale: number; upcoming: number; ended: number; draft: number };
+  newUsers7d: number;
   totalReservations: number;
   confirmedReservations: number;
   totalRevenue: number;
@@ -116,25 +118,28 @@ export default function AdminDashboard() {
 
   const stats = [
     {
-      value: formatCurrencyVND(data.totalRevenue), label: fmt(t.ad_db_revenue_from, { n: data.confirmedReservations }),
-      // bg used to be a leftover rgba(0f35ff) that didn't match the indigo
-      // `color`/icon above it — this is the correct tint for #6366f1.
-      color: '#6366f1', bg: 'rgba(99, 102, 241, 0.1)', pct: convPct,
+      value: formatCurrencyVND(data.totalRevenue), label: t.ad_db_revenue_total,
+      foot: fmt(t.ad_db_revenue_7d_foot, { amount: formatCurrencyVND(data.revenueByDay.reduce((n, d) => n + d.revenue, 0)) }),
+      color: '#6366f1', bg: 'rgba(99, 102, 241, 0.1)',
       icon: <svg width="20" height="20" fill="none" stroke="#6366f1" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>,
     },
     {
-      value: String(data.totalEvents), label: t.ad_db_events_active,
-      color: '#e02020', bg: '#fef2f2', pct: Math.min(data.totalEvents * 8, 100),
+      value: String(data.eventsByState.onSale), label: t.ad_db_events_on_sale,
+      foot: fmt(t.ad_db_events_foot, { upcoming: data.eventsByState.upcoming, draft: data.eventsByState.draft, ended: data.eventsByState.ended }),
+      color: '#e02020', bg: '#fef2f2',
       icon: <svg width="20" height="20" fill="none" stroke="#e02020" strokeWidth="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>,
     },
     {
-      value: `${convPct}%`, label: t.ad_db_conversion,
+      value: String(data.confirmedReservations), label: t.ad_db_tickets_sold,
+      // Of every hold a buyer started, how many ended up paid.
+      foot: fmt(t.ad_db_conversion_foot, { pct: convPct }),
       color: '#06b6d4', bg: '#ecfeff', pct: convPct,
       icon: <svg width="20" height="20" fill="none" stroke="#06b6d4" strokeWidth="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg>,
     },
     {
       value: String(data.totalUsers), label: t.ad_db_users,
-      color: '#f59e0b', bg: '#fffbeb', pct: Math.min(data.totalUsers * 5, 100),
+      foot: fmt(t.ad_db_users_foot, { n: data.newUsers7d }),
+      color: '#f59e0b', bg: '#fffbeb',
       icon: <svg width="20" height="20" fill="none" stroke="#f59e0b" strokeWidth="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" /></svg>,
     },
   ];
@@ -169,7 +174,8 @@ export default function AdminDashboard() {
               </div>
               <div style={{ width: 38, height: 38, borderRadius: 10, background: s.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{s.icon}</div>
             </div>
-            <ProgressBar pct={s.pct} color={s.color} />
+            {s.pct !== undefined && <ProgressBar pct={s.pct} color={s.color} />}
+            <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: s.pct !== undefined ? 8 : 0 }}>{s.foot}</div>
           </div>
         ))}
       </div>

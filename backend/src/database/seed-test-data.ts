@@ -338,6 +338,30 @@ async function main() {
       );
     }
 
+    // Two reviews the word list held back, so Admin > Reviews has
+    // something to approve or reject. tester.admin can still write one live.
+    const held: [string, number, string, string][] = [
+      [
+        'tester.user@vietix.test',
+        2,
+        'Âm thanh hôm đó rè vl, ngồi hàng sau gần như không nghe rõ lời.',
+        'wordlist:profanity:vl',
+      ],
+      [
+        'tester.user2@vietix.test',
+        1,
+        'Xếp hàng soát vé gần một tiếng, tổ chức như đm.',
+        'wordlist:profanity:đm',
+      ],
+    ];
+    for (const [email, rating, comment, reason] of held) {
+      await dataSource.query(
+        `INSERT INTO review ("userId", "eventId", rating, comment, status, "moderationReason")
+         VALUES ($1, $2, $3, $4, 'PENDING', $5)`,
+        [ids[email], pastId, rating, comment, reason],
+      );
+    }
+
     // In ten days, standing tickets only: for the quantity-based booking flow.
     const gaId = await upsertEvent(GA_EVENT, 24 * 10, 3, banner);
     const gaTicket = await upsertGaTicket(gaId, 50);
@@ -356,6 +380,7 @@ async function main() {
     if (extra.length) console.log(`  Also given a ticket: ${extra.join(', ')}`);
     console.log(`\n  Ended event (for reviews):   /events/${pastId}`);
     console.log(`  Standing-ticket event:       /events/${gaId}`);
+    console.log('  Reviews held for moderation: 2 (Admin > Reviews)');
     console.log(
       '  Refunds (Admin > Orders > Refunds due): 4 to refund, 1 refunded',
     );

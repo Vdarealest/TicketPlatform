@@ -100,6 +100,17 @@ export default function AdminContacts() {
     if (selected?.id === id) setSelected({ ...selected, status: 'READ' });
   };
 
+  const remove = async (m: ContactMsg) => {
+    if (!window.confirm(fmt(t.ad_ct_delete_confirm, { name: m.name }))) return;
+    try {
+      await api.delete(`/contact/${m.id}`);
+      setMessages((prev) => prev.filter((x) => x.id !== m.id));
+      setSelected(null);
+    } catch (err) {
+      window.alert(apiErrorMessage(err, t.ad_ct_delete_fail));
+    }
+  };
+
   const pendingCount = messages.filter((m) => m.status === 'PENDING').length;
 
   if (loading) {
@@ -155,6 +166,9 @@ export default function AdminContacts() {
                   <span className={`acm-status acm-status--${selected.status.toLowerCase()}`}>
                     {selected.status === 'PENDING' ? t.ad_ct_unread : selected.status === 'REPLIED' ? t.ad_ct_replied : t.ad_ct_read}
                   </span>
+                  <button type="button" className="admin-btn admin-btn--danger admin-btn--sm" style={{ marginLeft: 'auto' }} onClick={() => remove(selected)}>
+                    {t.ad_delete}
+                  </button>
                 </div>
                 <div className="acm-detail__meta">
                   <div className="acm-detail__meta-row">

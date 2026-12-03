@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Param,
   Body,
   UseGuards,
@@ -32,6 +33,12 @@ export class ContactController {
   @UseGuards(JwtAuthGuard, AdminGuard)
   markRead(@Param('id', ParseIntPipe) id: number) {
     return this.contactService.markRead(id);
+  }
+
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.contactService.remove(id);
   }
 
   @Post(':id/reply')

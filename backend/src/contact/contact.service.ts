@@ -59,6 +59,14 @@ export class ContactService {
     return msg;
   }
 
+  /** Removes a message for good (spam, tests). */
+  async remove(id: number) {
+    const res = await this.contactRepo.delete({ id });
+    if (!res.affected)
+      throw new BadRequestException('Không tìm thấy tin nhắn.');
+    return { message: 'Đã xoá tin nhắn.' };
+  }
+
   async reply(id: number, replyMessage: string) {
     if (!replyMessage?.trim())
       throw new BadRequestException('Vui lòng nhập nội dung trả lời.');
