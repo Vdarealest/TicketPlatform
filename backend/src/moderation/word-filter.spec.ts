@@ -95,6 +95,33 @@ describe('word filter', () => {
     });
   });
 
+  describe('terms glued together without spaces', () => {
+    it.each([
+      ['cđmcmm', 'flag'],
+      ['đmvcl', 'flag'],
+      ['ĐMVL quá', 'flag'],
+      ['dmdmdm', 'flag'],
+      ['lồnđm', 'block'],
+      ['cđm.cmm', 'flag'],
+    ])('%s', (text, severity) => {
+      expect(worst(text)).toBe(severity);
+    });
+
+    it.each(['admin', 'vlog', 'dmca', 'cmnd', 'Cccd', 'clb', 'html'])(
+      'leaves %s alone (not made only of terms)',
+      (text) => {
+        expect(worst(text)).toBe('clean');
+      },
+    );
+
+    it("glues admins' words too", () => {
+      const xx = compileTerm('xaolol', 'flag');
+      expect(scanText('xaololdm', xx ? [xx] : []).map((h) => h.term)).toEqual(
+        expect.arrayContaining(['xaolol', 'dm']),
+      );
+    });
+  });
+
   describe("admins' own words", () => {
     const extra = (...terms: [string, 'block' | 'flag'][]) =>
       terms

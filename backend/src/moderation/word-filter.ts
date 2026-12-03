@@ -232,6 +232,8 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export interface CompiledTerm extends Term {
   re: RegExp;
+  /** The term in its normalised form, as matched. */
+  key: string;
 }
 
 // Whole words only: "vl" must not fire inside "vlog", nor "dm" inside "admin".
@@ -241,6 +243,7 @@ const wholeWord = (term: string) =>
 const compiled: CompiledTerm[] = TERMS.map((t) => ({
   ...t,
   re: wholeWord(t.term),
+  key: t.term,
 }));
 
 /**
@@ -264,7 +267,63 @@ export function compileTerm(
     category: 'custom',
     form,
     re: wholeWord(form === 'bare' ? bare : marked),
+    key: form === 'bare' ? bare : marked,
   };
+}
+
+/** One letter without its Vietnamese marks, so a word keeps its length. */
+const bareChar = (c: string) =>
+  c.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')[0] ?? c;
+
+/** Longest run of letters checked for glued-together terms. */
+const MAX_GLUED = 40;
+
+/**
+ * Words made only of listed terms written without spaces: "cđmcmm" is
+ * "cđm" + "cmm", "đmvcl" is "đm" + "vcl". The whole word has to be covered,
+ * so an ordinary word that merely contains a term ("admin" has "dm", "vlog"
+ * has "vl") is left alone. Only one-word terms take part.
+ */
+function gluedHits(marked: string, terms: readonly CompiledTerm[]) {
+  const parts = terms.filter((t) => t.key.length >= 2 && !t.key.includes(' '));
+  const found = new Map<string, CompiledTerm>();
+  for (const word of marked.match(/[\p{L}\p{N}]+/gu) ?? []) {
+    if (word.length < 4 || word.length > MAX_GLUED) continue;
+    const bareWord = [...word].map(bareChar).join('');
+    // via[i]: the term that ends a full cover of word[0..i], if any.
+    const via: (CompiledTerm | null)[] = Array.from(
+      { length: word.length + 1 },
+      () => null,
+    );
+    const reached = new Array<boolean>(word.length + 1).fill(false);
+    reached[0] = true;
+    for (let i = 0; i < word.length; i++) {
+      if (!reached[i]) continue;
+      for (const t of parts) {
+        const src = t.form === 'marked' ? word : bareWord;
+        if (src.startsWith(t.key, i)) {
+          const end = i + t.key.length;
+          if (!reached[end]) {
+            reached[end] = true;
+            via[end] = t;
+          }
+        }
+      }
+    }
+    if (!reached[word.length]) continue;
+    // A word that is a single term is already a whole-word match.
+    let n = 0;
+    const used: CompiledTerm[] = [];
+    for (let end = word.length; end > 0; ) {
+      const t = via[end]!;
+      used.push(t);
+      n++;
+      end -= t.key.length;
+    }
+    if (n < 2) continue;
+    for (const t of used) found.set(t.term + '|' + t.category, t);
+  }
+  return [...found.values()];
 }
 
 /**
@@ -278,11 +337,18 @@ export function scanText(
   const marked = normaliseMarked(text);
   const bare = normaliseBare(text);
   const hits: FilterHit[] = [];
-  for (const t of [...compiled, ...extra]) {
-    if (t.re.test(t.form === 'marked' ? marked : bare)) {
-      hits.push({ term: t.term, severity: t.severity, category: t.category });
-    }
+  const all = [...compiled, ...extra];
+  const seen = new Set<string>();
+  const add = (t: CompiledTerm) => {
+    const id = t.term + '|' + t.category;
+    if (seen.has(id)) return;
+    seen.add(id);
+    hits.push({ term: t.term, severity: t.severity, category: t.category });
+  };
+  for (const t of all) {
+    if (t.re.test(t.form === 'marked' ? marked : bare)) add(t);
   }
+  gluedHits(marked, all).forEach(add);
   return hits.sort((a, b) =>
     a.severity === b.severity ? 0 : a.severity === 'block' ? -1 : 1,
   );
