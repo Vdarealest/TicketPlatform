@@ -16,26 +16,6 @@ export interface EventFilters {
   sort?: 'soonest' | 'latest' | 'priceAsc' | 'priceDesc';
 }
 
-/**
- * Finished events stay listed (their pages and reviews are still useful) but
- * always after the ones you can still go to, whatever the chosen sort, the
- * most recently finished first. Otherwise "soonest" opened the list with a
- * concert that ended months ago.
- */
-export function finishedLast<T extends { startTime: Date; endTime: Date }>(
-  events: T[],
-  now = Date.now(),
-): T[] {
-  const isOver = (e: T) => new Date(e.endTime ?? e.startTime).getTime() < now;
-  const past = events
-    .filter(isOver)
-    .sort(
-      (a, b) =>
-        new Date(b.startTime).getTime() - new Date(a.startTime).getTime(),
-    );
-  return [...events.filter((e) => !isOver(e)), ...past];
-}
-
 @Injectable()
 export class EventsService {
   constructor(
@@ -76,7 +56,11 @@ export class EventsService {
       .createQueryBuilder('event')
       .leftJoinAndSelect('event.tickets', 'ticket')
       // Hide drafts from the public listing.
-      .where("event.status != 'DRAFT'");
+      .where("event.status != 'DRAFT'")
+      // Finished events are not for sale, so they are not listed either.
+      // Their page still opens by link: buyers reach it from "My tickets"
+      // to review it, and old shared links keep working.
+      .andWhere('event.endTime >= :now', { now: new Date() });
 
     // Every word must appear in the title, the location or the venue's name,
     // ignoring accents and case: "cau dat da lat" finds "Cầu Đất … Đà Lạt".
@@ -164,7 +148,7 @@ export class EventsService {
       );
     }
 
-    return finishedLast(events);
+    return events;
   }
 
   async getCategories(): Promise<string[]> {
@@ -172,6 +156,8 @@ export class EventsService {
       .createQueryBuilder('event')
       .select('DISTINCT event.category', 'category')
       .where('event.category IS NOT NULL')
+      .andWhere("event.status != 'DRAFT'")
+      .andWhere('event.endTime >= :now', { now: new Date() })
       .orderBy('event.category', 'ASC')
       .getRawMany<{ category: string | null }>();
     return rows.map((r) => r.category).filter((c): c is string => !!c);

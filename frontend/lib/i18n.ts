@@ -115,6 +115,14 @@ const translations = {
     mt_empty_cta: 'Khám phá các sự kiện và đặt vé ngay!',
     mt_view_events: 'Xem sự kiện',
     mt_seat: 'Ghế',
+    mt_review_write: 'Đánh giá sự kiện',
+    mt_review_title: 'Đánh giá sự kiện',
+    mt_review_close: 'Đóng',
+    mt_review_done: 'Bạn đã đánh giá',
+    mt_review_pending: 'Đang chờ duyệt',
+    mt_review_rejected: 'Không được hiển thị',
+    edp_review_went: 'Bạn đã tham gia sự kiện này? Hãy đánh giá trong mục vé của bạn.',
+    edp_review_in_my_tickets: 'Đến Vé của tôi',
 
     // Profile
     pp_edit_profile: 'Chỉnh sửa hồ sơ',
@@ -859,6 +867,14 @@ const translations = {
     mt_empty_cta: 'Explore events and book your tickets!',
     mt_view_events: 'View Events',
     mt_seat: 'Seat',
+    mt_review_write: 'Review this event',
+    mt_review_title: 'Review this event',
+    mt_review_close: 'Close',
+    mt_review_done: 'You reviewed it',
+    mt_review_pending: 'Waiting for approval',
+    mt_review_rejected: 'Not shown',
+    edp_review_went: 'Went to this event? Review it from your tickets.',
+    edp_review_in_my_tickets: 'Go to My Tickets',
 
     // Profile
     pp_edit_profile: 'Edit Profile',

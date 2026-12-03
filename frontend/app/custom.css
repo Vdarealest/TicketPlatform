@@ -8150,3 +8150,85 @@ textarea.adm-bw-input[rows="6"] { min-height: 150px; }
   margin-bottom: 12px;
 }
 .adm-bw-listhead input { max-width: 240px; }
+
+/* ── Reviews from "My tickets" ─────────────────────────────────────────── */
+.tk-review {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-subtle, #e5e7eb);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.tk-review--new {
+  width: fit-content;
+  padding: 7px 14px;
+  border: 1px solid #f59e0b;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.1);
+  color: #b45309;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tk-review--new:hover { background: rgba(245, 158, 11, 0.18); }
+.tk-review__stars { color: #f59e0b; letter-spacing: 1px; }
+.tk-review__stars span { color: #d1d5db; }
+.tk-review__edit {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #e02020;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tk-review__edit:hover { text-decoration: underline; }
+[data-theme="dark"] .tk-review--new { color: #fbbf24; }
+[data-theme="dark"] .tk-review__stars span { color: #3f3f46; }
+
+.rvd .edp-review-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.rvd__event {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.rvd__actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+.rvd__delete {
+  margin-right: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.rvd__delete:hover:not(:disabled) { color: #e02020; }
+.edp-review-notice__link {
+  flex-shrink: 0;
+  color: #e02020;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.edp-review-notice__link:hover { text-decoration: underline; }

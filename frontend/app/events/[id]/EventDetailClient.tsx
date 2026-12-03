@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useState, useRef, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 
-import api, { apiErrorMessage } from '@/lib/api';
+import api from '@/lib/api';
 import { useTranslation, translateCategory, fmt } from '@/lib/i18n';
 import { formatCurrencyVND, displayTierName } from '@/lib/format';
 import { ticketColorMap } from '@/lib/seatColors';
@@ -34,12 +34,6 @@ function userInitials(name: string) {
   return parts.length >= 2
     ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
     : name.slice(0, 2).toUpperCase();
-}
-
-function decodeJwt(token: string) {
-  try {
-    return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-  } catch { return null; }
 }
 
 function fmtRelative(dateStr: string, t: ReturnType<typeof useTranslation>['t']) {
@@ -109,16 +103,7 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [total, setTotal] = useState(0);
   const [avgRating, setAvgRating] = useState(0);
-  const [rating, setRating] = useState(0);
-  const [hoverRating, setHoverRating] = useState(0);
-  const [comment, setComment] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [formMsg, setFormMsg] = useState<{ type: 'error' | 'success' | 'info'; text: string } | null>(null);
-  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [mine, setMine] = useState<MyReview | null>(null);
-  // True while the viewer is changing their existing review in the form.
-  const [editing, setEditing] = useState(false);
-  const formRef = useRef<HTMLDivElement>(null);
 
   // Read once per mount; a lazy initializer keeps Date.now() out of render.
   const [now] = useState(() => Date.now());
@@ -128,92 +113,25 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
   // render and broke hydration, so it is read after mount instead.
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
-  const fetchReviews = useCallback(async () => {
-    try {
-      const res = await api.get(`/reviews/event/${eventId}`);
-      setReviews(res.data.reviews);
-      setTotal(res.data.total);
-      setAvgRating(res.data.avgRating);
-      setMine(res.data.mine ?? null);
-    } catch { /* ignore */ }
+  useEffect(() => {
+    let cancelled = false;
+    api.get(`/reviews/event/${eventId}`)
+      .then((res) => {
+        if (cancelled) return;
+        setIsLoggedIn(!!localStorage.getItem('access_token'));
+        setReviews(res.data.reviews);
+        setTotal(res.data.total);
+        setAvgRating(res.data.avgRating);
+        setMine(res.data.mine ?? null);
+      })
+      .catch(() => { /* ignore */ });
+    return () => { cancelled = true; };
   }, [eventId]);
 
-  useEffect(() => {
-    fetchReviews();
-    const token = localStorage.getItem('access_token');
-    setIsLoggedIn(!!token);
-    if (token) {
-      const payload = decodeJwt(token);
-      if (payload?.sub) setCurrentUserId(payload.sub);
-    }
-  }, [fetchReviews]);
-
-  const alreadyReviewed = !!mine || (currentUserId
-    ? reviews.some((r) => r.user.id === currentUserId)
-    : false);
-
-  const handleSubmit = async () => {
-    if (rating === 0) { setFormMsg({ type: 'error', text: t.edp_review_select_star }); return; }
-    if (!comment.trim()) { setFormMsg({ type: 'error', text: t.edp_review_enter_comment }); return; }
-
-    setSubmitting(true);
-    setFormMsg(null);
-    try {
-      const res = editing && mine
-        ? await api.patch(`/reviews/${mine.id}`, { rating, comment })
-        : await api.post(`/reviews/event/${eventId}`, { rating, comment });
-      // Moderation may hold it back for an admin instead of publishing it.
-      setFormMsg(res.data?.status === 'PENDING'
-        ? { type: 'info', text: t.edp_review_pending_sent }
-        : { type: 'success', text: editing ? t.edp_review_updated : t.edp_review_thanks });
-      setRating(0);
-      setComment('');
-      setEditing(false);
-      fetchReviews();
-    } catch (err) {
-      setFormMsg({ type: 'error', text: apiErrorMessage(err, t.edp_review_fail) });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const startEdit = () => {
-    if (!mine) return;
-    setRating(mine.rating);
-    setComment(mine.comment);
-    setFormMsg(null);
-    setEditing(true);
-    // The form opens above the list; bring it into view (matters on phones).
-    requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-  };
-
-  const cancelEdit = () => {
-    setEditing(false);
-    setRating(0);
-    setComment('');
-    setFormMsg(null);
-  };
-
-  const handleDelete = async (reviewId: number) => {
-    if (!window.confirm(t.edp_review_delete_confirm)) return;
-    try {
-      await api.delete(`/reviews/${reviewId}`);
-      setEditing(false);
-      setFormMsg(null);
-      fetchReviews();
-    } catch { /* ignore */ }
-  };
-
-  /** Edit / delete for the viewer's own review, wherever it is shown. */
-  const ownActions = (reviewId: number) => (
-    <div className="edp-review-own">
-      <button type="button" className="edp-review-card__delete" onClick={startEdit}>
-        {t.edp_review_edit}
-      </button>
-      <button type="button" className="edp-review-card__delete" onClick={() => handleDelete(reviewId)}>
-        {t.edp_review_delete}
-      </button>
-    </div>
+  // Reviews are written and changed in "My tickets", next to the ticket that
+  // shows the viewer went; this page only shows them.
+  const myTickets = (
+    <Link href="/my-tickets?tab=history" className="edp-review-notice__link">{t.edp_review_in_my_tickets}</Link>
   );
 
   return (
@@ -229,66 +147,6 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
         )}
       </div>
 
-      {/* form */}
-      {eventEnded && isLoggedIn && (!alreadyReviewed || editing) && (
-        <div className="edp-review-form" ref={formRef}>
-          <p className="edp-review-form__label">{editing ? t.edp_review_edit_title : t.edp_review_share}</p>
-
-          <div className="edp-review-form__stars">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <button
-                key={i}
-                type="button"
-                className={`edp-review-form__star ${i <= (hoverRating || rating) ? 'edp-review-form__star--active' : ''}`}
-                onClick={() => setRating(i)}
-                onMouseEnter={() => setHoverRating(i)}
-                onMouseLeave={() => setHoverRating(0)}
-                aria-label={`${i} sao`}
-              >
-                <svg width="24" height="24" viewBox="0 0 16 16" fill="none">
-                  <path
-                    d="M8 1.5l1.76 3.57 3.94.57-2.85 2.78.67 3.93L8 10.67l-3.52 1.68.67-3.93L2.3 5.64l3.94-.57L8 1.5z"
-                    fill={i <= (hoverRating || rating) ? 'currentColor' : 'none'}
-                    stroke="currentColor"
-                    strokeWidth="1"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
-            ))}
-          </div>
-
-          <textarea
-            className="edp-review-form__textarea"
-            placeholder={t.edp_review_placeholder}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            maxLength={1000}
-          />
-
-          <div className="edp-review-form__actions">
-            {editing && (
-              <button type="button" className="edp-review-form__cancel" onClick={cancelEdit} disabled={submitting}>
-                {t.edp_review_cancel}
-              </button>
-            )}
-            <button
-              className="edp-review-form__submit"
-              onClick={handleSubmit}
-              disabled={submitting}
-            >
-              {submitting ? t.edp_review_submitting : editing ? t.edp_review_save : t.edp_review_submit}
-            </button>
-          </div>
-
-          {formMsg && (
-            <p className={`edp-review-form__msg edp-review-form__msg--${formMsg.type}`}>
-              {formMsg.text}
-            </p>
-          )}
-        </div>
-      )}
-
       {!eventEnded && (
         <p className="edp-reviews__later">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -298,27 +156,18 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
         </p>
       )}
 
-      {eventEnded && !isLoggedIn && (
-        <p className="edp-review-form__msg edp-review-form__msg--info" style={{ marginBottom: 16 }}>
-          <Link href="/login" style={{ color: '#e02020', fontWeight: 600 }}>{t.nav_login}</Link> {t.edp_review_login}
-        </p>
-      )}
-
-      {eventEnded && isLoggedIn && alreadyReviewed && !editing && (
-        // Right after sending, the result ("thanks" / "sent for approval" /
-        // "updated") takes the place of the standing status line.
-        <div className={`edp-review-form__msg edp-review-form__msg--${formMsg && formMsg.type !== 'error' ? formMsg.type : 'info'} edp-review-notice`}>
+      {eventEnded && isLoggedIn && (
+        <div className="edp-review-form__msg edp-review-form__msg--info edp-review-notice">
           <span>
-            {formMsg && formMsg.type !== 'error'
-              ? formMsg.text
-              : mine?.status === 'PENDING'
-                ? t.edp_review_pending
-                : mine?.status === 'REJECTED'
-                  ? t.edp_review_rejected
-                  : t.edp_review_already}
+            {mine?.status === 'PENDING'
+              ? t.edp_review_pending
+              : mine?.status === 'REJECTED'
+                ? t.edp_review_rejected
+                : mine
+                  ? t.edp_review_already
+                  : t.edp_review_went}
           </span>
-          {/* An approved review has these on its own card in the list below. */}
-          {mine && mine.status !== 'APPROVED' && ownActions(mine.id)}
+          {myTickets}
         </div>
       )}
 
@@ -329,7 +178,6 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
             const avatarSrc = r.user.avatarUrl
               ? backendUrl(r.user.avatarUrl)
               : null;
-            const displayName = r.user.name;
 
             return (
               <div key={r.id} className="edp-review-card">
@@ -345,13 +193,12 @@ function ReviewSection({ eventId, eventEndTime }: { eventId: number; eventEndTim
                     )}
                   </div>
                   <div className="edp-review-card__info">
-                    <span className="edp-review-card__name">{displayName}</span>
+                    <span className="edp-review-card__name">{r.user.name}</span>
                     <span className="edp-review-card__date">{fmtRelative(r.createdAt, t)}</span>
                   </div>
                   <StarRating rating={r.rating} />
                 </div>
                 <p className="edp-review-card__comment">{r.comment}</p>
-                {currentUserId === r.user.id && !editing && ownActions(r.id)}
               </div>
             );
           })}

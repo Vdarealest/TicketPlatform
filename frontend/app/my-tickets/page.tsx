@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { QRCodeSVG } from 'qrcode.react';
 import api from '@/lib/api';
 import { useTranslation } from '@/lib/i18n';
+import ReviewDialog, { type MyReview } from '@/components/reviews/ReviewDialog';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -81,6 +82,11 @@ const FILTER_KEYS: { key: FilterKey; tKey: 'mt_tab_active' | 'mt_tab_history' }[
   { key: 'history', tKey: 'mt_tab_history' },
 ];
 
+const isOver = (r: Reservation) => {
+  const end = r.ticket?.event?.endTime;
+  return !!end && new Date(end).getTime() <= Date.now();
+};
+
 function applyFilter(list: Reservation[], f: FilterKey) {
   const purchased = list.filter(r => PURCHASED.includes(r.status));
   const now = Date.now();
@@ -134,7 +140,40 @@ function TicketQr({ code }: { code: string | null }) {
 
 // ─── ticket card ─────────────────────────────────────────────────────────────
 
-function TicketCard({ r }: { r: Reservation }) {
+/**
+ * Under a ticket to an event that is over: write a review, or see and change
+ * the one already written. undefined while it is being looked up.
+ */
+function ReviewRow({ review, onOpen }: { review: MyReview | null | undefined; onOpen: () => void }) {
+  const { t } = useTranslation();
+  if (review === undefined) return null;
+  if (!review) {
+    return (
+      <button type="button" className="tk-review tk-review--new" onClick={onOpen}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 1.8l1.8 3.7 4 .6-2.9 2.8.7 4L8 11l-3.6 1.9.7-4L2.2 6.1l4-.6L8 1.8z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/>
+        </svg>
+        {t.mt_review_write}
+      </button>
+    );
+  }
+  const note = review.status === 'PENDING' ? t.mt_review_pending : review.status === 'REJECTED' ? t.mt_review_rejected : null;
+  return (
+    <div className="tk-review">
+      <span className="tk-review__stars" aria-label={`${review.rating} / 5`}>
+        {'★'.repeat(review.rating)}<span>{'★'.repeat(5 - review.rating)}</span>
+      </span>
+      <span className="tk-review__text">{note ?? t.mt_review_done}</span>
+      <button type="button" className="tk-review__edit" onClick={onOpen}>{t.edp_review_edit}</button>
+    </div>
+  );
+}
+
+function TicketCard({ r, review, onReview }: {
+  r: Reservation;
+  review?: MyReview | null;
+  onReview?: () => void;
+}) {
   const { t } = useTranslation();
   const s = getStatusCfg(r.status, t);
   const isExpired = ['EXPIRED', 'CANCELLED'].includes(r.status);
@@ -175,6 +214,8 @@ function TicketCard({ r }: { r: Reservation }) {
           <span className="tk-type-pill">{type}</span>
           {seatLabel && <span className="tk-type-pill" style={{ background: '#fef2f2', color: '#e02020' }}>{t.mt_seat} {seatLabel}</span>}
         </div>
+
+        {onReview && <ReviewRow review={review} onOpen={onReview} />}
       </div>
 
       {/* dashed divider + punch holes */}
@@ -215,6 +256,9 @@ export default function MyTicketsPage() {
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterKey>('active');
+  // The buyer's review of each event that is over, by event id.
+  const [reviews, setReviews] = useState<Record<number, MyReview | null>>({});
+  const [reviewing, setReviewing] = useState<Reservation['ticket']['event'] | null>(null);
 
   useEffect(() => {
     const token = localStorage.getItem('access_token');
@@ -222,10 +266,41 @@ export default function MyTicketsPage() {
     if (!decodeJwt(token)?.email) { router.replace('/login'); return; }
 
     api.get('/reservations/my', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => { if (Array.isArray(r.data)) setReservations(r.data); })
+      .then(r => {
+        if (Array.isArray(r.data)) setReservations(r.data);
+        // The event page links here to review: open on past events.
+        if (new URLSearchParams(window.location.search).get('tab') === 'history') setFilter('history');
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [router]);
+
+  // Events gone to (paid for, now over) are the ones that can be reviewed.
+  const pastEventIds = useMemo(
+    () => [...new Set(
+      reservations
+        .filter((r) => PURCHASED.includes(r.status) && isOver(r))
+        .map((r) => r.ticket.event.id),
+    )],
+    [reservations],
+  );
+
+  useEffect(() => {
+    if (!pastEventIds.length) return;
+    let cancelled = false;
+    Promise.all(pastEventIds.map(async (id) => {
+      try {
+        const res = await api.get(`/reviews/event/${id}`);
+        return [id, (res.data?.mine ?? null) as MyReview | null] as const;
+      } catch {
+        return null;
+      }
+    })).then((found) => {
+      if (cancelled) return;
+      setReviews(Object.fromEntries(found.filter((f) => f !== null)));
+    });
+    return () => { cancelled = true; };
+  }, [pastEventIds]);
 
   const visible = useMemo(() => applyFilter(reservations, filter), [reservations, filter]);
 
@@ -299,8 +374,25 @@ export default function MyTicketsPage() {
           </div>
         ) : (
           <div className="mt-list">
-            {visible.map(r => <TicketCard key={r.id} r={r} />)}
+            {visible.map(r => (
+              <TicketCard
+                key={r.id}
+                r={r}
+                review={reviews[r.ticket.event.id]}
+                onReview={isOver(r) ? () => setReviewing(r.ticket.event) : undefined}
+              />
+            ))}
           </div>
+        )}
+
+        {reviewing && (
+          <ReviewDialog
+            eventId={reviewing.id}
+            eventTitle={reviewing.title}
+            mine={reviews[reviewing.id] ?? null}
+            onClose={() => setReviewing(null)}
+            onSaved={(rv) => setReviews((all) => ({ ...all, [reviewing.id]: rv }))}
+          />
         )}
 
       </div>
