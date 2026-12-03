@@ -15,6 +15,11 @@ function repo() {
     findOne: jest.fn(),
     save: jest.fn(async (x) => x),
     create: jest.fn((x) => ({ ...x })),
+    // Conditional UPDATEs (claim a payment, confirm a hold) succeed unless a
+    // test says otherwise.
+    update: jest.fn(async (_where: unknown, _set: unknown) => ({
+      affected: 1,
+    })),
   };
 }
 
@@ -463,7 +468,8 @@ describe('PaymentsService', () => {
         expect(r.seat.status).toBe('BOOKED');
       }
       expect(r1.confirmationCode).not.toBe(r2.confirmationCode);
-      expect(seatRepo.save).toHaveBeenCalledTimes(2);
+      expect(seatRepo.update).toHaveBeenCalledWith(101, { status: 'BOOKED' });
+      expect(seatRepo.update).toHaveBeenCalledWith(102, { status: 'BOOKED' });
       expect(gateway.emitSeatUpdate).toHaveBeenCalledWith(
         '5',
         10,
@@ -625,6 +631,120 @@ describe('PaymentsService', () => {
         message: 'Already processed',
       });
       expect(paymentRepo.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('races and late or repeated payments', () => {
+    it('accepts the amount as Postgres returns a bigint (a string)', async () => {
+      const { service, vnpay, paymentRepo, reservationRepo } = setup();
+      vnpay.verifyIpn.mockReturnValue(okIpn());
+      const payment = pendingPayment({ amount: '200000' });
+      paymentRepo.findOne.mockResolvedValue(payment);
+      reservationRepo.findOne.mockImplementation(async ({ where }) =>
+        holdReservation(where.id),
+      );
+
+      expect((await service.handleVnpayIpn({})).RspCode).toBe('00');
+      expect(payment.status).toBe('SUCCESS');
+    });
+
+    it('books seats still held when the buyer pays an order they had switched away from', async () => {
+      const { service, vnpay, paymentRepo, reservationRepo } = setup();
+      vnpay.verifyIpn.mockReturnValue(okIpn());
+      const payment = pendingPayment({
+        status: 'CANCELLED',
+        reservationIds: [1],
+      });
+      paymentRepo.findOne.mockResolvedValue(payment);
+      const r = holdReservation(1);
+      reservationRepo.findOne.mockResolvedValue(r);
+
+      await service.handleVnpayIpn({});
+
+      expect(r.status).toBe('CONFIRMED');
+      expect(payment.status).toBe('SUCCESS');
+    });
+
+    it('flags a refund when a second payment arrives for tickets already paid', async () => {
+      const { service, momo, paymentRepo, reservationRepo } = setup();
+      momo.verifySignature.mockReturnValue(true);
+      const payment = pendingPayment({
+        provider: 'MOMO',
+        status: 'CANCELLED',
+        reservationIds: [1],
+        amount: 100000,
+      });
+      paymentRepo.findOne.mockResolvedValue(payment);
+      reservationRepo.findOne.mockResolvedValue(
+        holdReservation(1, { status: 'CONFIRMED' }),
+      );
+      const log = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      try {
+        await service.handleMomoIpn({
+          orderId: 'VTX1',
+          amount: '100000',
+          resultCode: '0',
+          transId: 'M1',
+        });
+        expect(payment.status).toBe('REFUND_REQUIRED');
+        expect(log).toHaveBeenCalled();
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it('lets only one of two simultaneous deliveries settle the payment', async () => {
+      const { service, vnpay, paymentRepo, reservationRepo, mail } = setup();
+      vnpay.verifyIpn.mockReturnValue(okIpn());
+      paymentRepo.findOne.mockResolvedValue(pendingPayment());
+      // The browser's return claimed it a moment earlier.
+      paymentRepo.update.mockResolvedValueOnce({ affected: 0 });
+
+      expect((await service.handleVnpayIpn({})).RspCode).toBe('00');
+      expect(reservationRepo.findOne).not.toHaveBeenCalled();
+      expect(mail.sendTicketConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('does not book a hold the expiry job ended at the same instant', async () => {
+      const { service, vnpay, paymentRepo, reservationRepo, seatRepo } =
+        setup();
+      vnpay.verifyIpn.mockReturnValue(okIpn());
+      const payment = pendingPayment({ reservationIds: [1] });
+      paymentRepo.findOne.mockResolvedValue(payment);
+      const r = holdReservation(1); // read as HOLD…
+      reservationRepo.findOne.mockResolvedValue(r);
+      // …but the conditional UPDATE finds it EXPIRED.
+      reservationRepo.update.mockResolvedValueOnce({ affected: 0 });
+      const log = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      try {
+        await service.handleVnpayIpn({});
+        expect(r.status).toBe('HOLD');
+        expect(seatRepo.update).not.toHaveBeenCalled();
+        expect(payment.status).toBe('REFUND_REQUIRED');
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it('tells the buyer on the return page when the money came too late', async () => {
+      const { service, vnpay, paymentRepo } = setup();
+      vnpay.verifyReturnUrl.mockReturnValue({
+        isValid: true,
+        responseCode: '00',
+      });
+      paymentRepo.findOne.mockResolvedValue(
+        pendingPayment({ status: 'REFUND_REQUIRED' }),
+      );
+      const res = await service.handleVnpayReturn({
+        vnp_TxnRef: 'VTX1',
+        vnp_Amount: '20000000',
+      });
+      expect(res.success).toBe(false);
+      expect(res.message).toContain('hoàn tiền');
     });
   });
 });

@@ -24,6 +24,13 @@ import {
   ownsReservation,
 } from '../reservations/reservation-ownership.util';
 
+/** Payment states a gateway's "paid" message must not process again. */
+const DONE = ['SUCCESS', 'REFUND_REQUIRED', 'PROCESSING'];
+/** Payment states a "paid" message may settle (see settlePaid). */
+const CLAIMABLE = ['PENDING', 'CANCELLED', 'FAILED'];
+const PAID_TOO_LATE =
+  'Đã nhận thanh toán nhưng vé không còn được giữ cho bạn (hết thời gian giữ vé). Vietix sẽ hoàn tiền, vui lòng liên hệ nếu cần hỗ trợ.';
+
 /** A webhook field as text; anything that is not a string or number is empty. */
 const str = (v: unknown): string =>
   typeof v === 'string' || typeof v === 'number' ? String(v) : '';
@@ -281,7 +288,7 @@ export class PaymentsService {
       );
       return { success: true };
     }
-    if (payment.status === 'SUCCESS' || payment.vnpTransactionNo === txId) {
+    if (DONE.includes(payment.status) || payment.vnpTransactionNo === txId) {
       return { success: true }; // duplicate delivery
     }
     if (amount < Number(payment.amount)) {
@@ -293,30 +300,15 @@ export class PaymentsService {
       return { success: true };
     }
 
-    // Accept payment for an order the buyer superseded (e.g. switched to
-    // VNPay) only if its seats are still on hold; confirmReservations skips
-    // anything no longer HOLD.
-    payment.vnpTransactionNo = txId;
-    payment.bankTranNo = str(body.referenceCode);
-    payment.bankCode = str(body.gateway);
-    payment.payDate = str(body.transactionDate);
-    payment.status = 'SUCCESS';
-    await this.paymentRepository.save(payment);
-    const confirmed = await this.confirmReservations(
-      payment.reservationIds,
-      payment.user?.id,
-      payment,
-    );
-
-    if (confirmed < payment.reservationIds.length) {
-      // Money arrived after the hold expired (or the seats were cancelled).
-      payment.status = 'REFUND_REQUIRED';
-      payment.responseCode = `CONFIRMED:${confirmed}/${payment.reservationIds.length}`;
-      await this.paymentRepository.save(payment);
-      this.logger.error(
-        `SePay tx ${txId}: ${orderId} paid but only ${confirmed}/${payment.reservationIds.length} seats were still held — refund needed`,
-      );
-    }
+    // Accepted even for an order the buyer superseded (e.g. switched to
+    // VNPay): settlePaid books whatever is still on hold and flags a refund
+    // for the rest.
+    await this.settlePaid(payment, {
+      vnpTransactionNo: txId,
+      bankTranNo: str(body.referenceCode),
+      bankCode: str(body.gateway),
+      payDate: str(body.transactionDate),
+    });
     return { success: true };
   }
 
@@ -345,13 +337,10 @@ export class PaymentsService {
       throw new BadRequestException('Đơn thanh toán đã hết hạn hoặc bị hủy.');
     }
 
-    payment.status = 'SUCCESS';
-    await this.paymentRepository.save(payment);
-    await this.confirmReservations(
-      payment.reservationIds,
-      requester.userId,
-      payment,
-    );
+    const status = await this.settlePaid(payment, {});
+    if (status === 'REFUND_REQUIRED') {
+      throw new BadRequestException(PAID_TOO_LATE);
+    }
 
     return {
       success: true,
@@ -394,7 +383,7 @@ export class PaymentsService {
     if (!payment) {
       return { resultCode: 1, message: 'Order not found' };
     }
-    if (payment.status !== 'PENDING') {
+    if (DONE.includes(payment.status)) {
       return { resultCode: 0, message: 'Already processed' };
     }
 
@@ -403,18 +392,14 @@ export class PaymentsService {
       return { resultCode: 21, message: 'Invalid amount' };
     }
 
-    payment.vnpTransactionNo = momoParams.transId || '';
-    payment.responseCode = String(momoParams.resultCode);
-
     if (Number(momoParams.resultCode) === 0) {
-      payment.status = 'SUCCESS';
-      await this.paymentRepository.save(payment);
-      await this.confirmReservations(
-        payment.reservationIds,
-        payment.user?.id,
-        payment,
-      );
-    } else {
+      await this.settlePaid(payment, {
+        vnpTransactionNo: momoParams.transId || '',
+        responseCode: String(momoParams.resultCode),
+      });
+    } else if (payment.status === 'PENDING') {
+      payment.vnpTransactionNo = momoParams.transId || '';
+      payment.responseCode = String(momoParams.resultCode);
       payment.status = 'FAILED';
       await this.paymentRepository.save(payment);
     }
@@ -436,35 +421,24 @@ export class PaymentsService {
       return { success: false, message: 'Không tìm thấy đơn thanh toán.' };
     }
 
-    if (Number(momoParams.resultCode) === 0) {
-      if (payment.status === 'PENDING') {
-        if (Number(momoParams.amount) !== Number(payment.amount)) {
-          return { success: false, message: 'Số tiền thanh toán không khớp.' };
-        }
-        payment.status = 'SUCCESS';
-        payment.vnpTransactionNo = momoParams.transId || '';
-        payment.responseCode = String(momoParams.resultCode);
-        await this.paymentRepository.save(payment);
-        await this.confirmReservations(
-          payment.reservationIds,
-          undefined,
-          payment,
-        );
-      }
+    if (Number(momoParams.resultCode) !== 0) {
       return {
-        success: true,
-        message: 'Thanh toán thành công!',
-        orderId: payment.orderId,
-        amount: payment.amount,
-        reservationIds: payment.reservationIds,
+        success: false,
+        message: 'Thanh toán thất bại hoặc bị hủy.',
+        responseCode: String(momoParams.resultCode),
       };
     }
-
-    return {
-      success: false,
-      message: 'Thanh toán thất bại hoặc bị hủy.',
-      responseCode: String(momoParams.resultCode),
-    };
+    if (Number(momoParams.amount) !== Number(payment.amount)) {
+      return { success: false, message: 'Số tiền thanh toán không khớp.' };
+    }
+    // The IPN usually got here first; if not, the return settles it.
+    if (!DONE.includes(payment.status)) {
+      await this.settlePaid(payment, {
+        vnpTransactionNo: momoParams.transId || '',
+        responseCode: String(momoParams.resultCode),
+      });
+    }
+    return this.paidResult(payment);
   }
 
   async handleVnpayIpn(vnpParams: Record<string, string>) {
@@ -483,36 +457,31 @@ export class PaymentsService {
       return { RspCode: '01', Message: 'Order not found' };
     }
 
-    if (payment.status !== 'PENDING') {
+    if (DONE.includes(payment.status)) {
       return { RspCode: '02', Message: 'Order already confirmed' };
     }
 
-    const expectedAmount = payment.amount;
-    if (result.amount !== expectedAmount) {
+    // amount is a bigint column: Postgres hands it back as a string.
+    if (result.amount !== Number(payment.amount)) {
       return { RspCode: '04', Message: 'Invalid amount' };
     }
 
-    payment.vnpTransactionNo = result.transactionNo;
-    payment.bankCode = result.bankCode;
-    payment.bankTranNo = result.bankTranNo;
-    payment.cardType = result.cardType;
-    payment.payDate = result.payDate;
-    payment.responseCode = result.responseCode;
+    const fields: Partial<Payment> = {
+      vnpTransactionNo: result.transactionNo,
+      bankCode: result.bankCode,
+      bankTranNo: result.bankTranNo,
+      cardType: result.cardType,
+      payDate: result.payDate,
+      responseCode: result.responseCode,
+    };
 
     if (result.responseCode === '00') {
-      payment.status = 'SUCCESS';
+      await this.settlePaid(payment, fields);
+    } else if (payment.status === 'PENDING') {
+      Object.assign(payment, fields, { status: 'FAILED' });
       await this.paymentRepository.save(payment);
-      await this.confirmReservations(
-        payment.reservationIds,
-        payment.user?.id,
-        payment,
-      );
-      return { RspCode: '00', Message: 'Confirm Success' };
-    } else {
-      payment.status = 'FAILED';
-      await this.paymentRepository.save(payment);
-      return { RspCode: '00', Message: 'Confirm Success' };
     }
+    return { RspCode: '00', Message: 'Confirm Success' };
   }
 
   async handleVnpayReturn(vnpParams: Record<string, string>) {
@@ -532,33 +501,87 @@ export class PaymentsService {
       return { success: false, message: 'Không tìm thấy đơn thanh toán.' };
     }
 
-    if (result.responseCode === '00') {
-      if (payment.status === 'PENDING') {
-        payment.status = 'SUCCESS';
-        payment.vnpTransactionNo = vnpParams['vnp_TransactionNo'] || '';
-        payment.bankCode = vnpParams['vnp_BankCode'] || '';
-        payment.responseCode = result.responseCode;
-        await this.paymentRepository.save(payment);
-        await this.confirmReservations(
-          payment.reservationIds,
-          undefined,
-          payment,
-        );
-      }
+    if (result.responseCode !== '00') {
       return {
-        success: true,
-        message: 'Thanh toán thành công!',
-        orderId,
-        amount: payment.amount,
-        reservationIds: payment.reservationIds,
+        success: false,
+        message: 'Thanh toán thất bại hoặc bị hủy.',
+        responseCode: result.responseCode,
       };
     }
+    const paid = parseInt(vnpParams['vnp_Amount'] || '0', 10) / 100;
+    if (paid !== Number(payment.amount)) {
+      return { success: false, message: 'Số tiền thanh toán không khớp.' };
+    }
+    // The IPN usually got here first; if not, the return settles it.
+    if (!DONE.includes(payment.status)) {
+      await this.settlePaid(payment, {
+        vnpTransactionNo: vnpParams['vnp_TransactionNo'] || '',
+        bankCode: vnpParams['vnp_BankCode'] || '',
+        responseCode: result.responseCode,
+      });
+    }
+    return this.paidResult(payment);
+  }
 
+  /** What the return page shows once the gateway says the buyer paid. */
+  private paidResult(payment: Payment) {
+    if (payment.status === 'REFUND_REQUIRED') {
+      return {
+        success: false,
+        status: payment.status,
+        message: PAID_TOO_LATE,
+        orderId: payment.orderId,
+      };
+    }
     return {
-      success: false,
-      message: 'Thanh toán thất bại hoặc bị hủy.',
-      responseCode: result.responseCode,
+      success: true,
+      message: 'Thanh toán thành công!',
+      orderId: payment.orderId,
+      amount: payment.amount,
+      reservationIds: payment.reservationIds,
     };
+  }
+
+  /**
+   * The gateway says the money for this payment arrived. Every provider ends
+   * here, so they all behave the same:
+   * - the payment is claimed in one conditional UPDATE, so two deliveries at
+   *   once (IPN and the browser's return, a resent webhook) book it once;
+   * - an order the buyer superseded by switching method is still honoured
+   *   for whatever is on hold;
+   * - tickets no longer on hold (the hold ran out, or another payment took
+   *   them) are not booked, and the payment is flagged REFUND_REQUIRED so
+   *   an admin returns the money instead of it silently disappearing.
+   * Returns the final status, or null if another delivery is handling it.
+   */
+  private async settlePaid(
+    payment: Payment,
+    fields: Partial<Payment>,
+  ): Promise<'SUCCESS' | 'REFUND_REQUIRED' | null> {
+    const claim = await this.paymentRepository.update(
+      { id: payment.id, status: In(CLAIMABLE) },
+      { ...fields, status: 'PROCESSING' },
+    );
+    if (!claim.affected) return null;
+    Object.assign(payment, fields);
+
+    const confirmed = await this.confirmReservations(
+      payment.reservationIds,
+      payment.user?.id,
+      payment,
+    );
+    const total = payment.reservationIds.length;
+    if (confirmed === total) {
+      payment.status = 'SUCCESS';
+    } else {
+      payment.status = 'REFUND_REQUIRED';
+      payment.responseCode = `CONFIRMED:${confirmed}/${total}`;
+      this.logger.error(
+        `${payment.provider} ${payment.orderId}: paid, but only ${confirmed}/${total} ticket(s) were still held — refund needed`,
+      );
+    }
+    await this.paymentRepository.save(payment);
+    return payment.status as 'SUCCESS' | 'REFUND_REQUIRED';
   }
 
   async getPaymentByOrderId(orderId: string) {
@@ -587,14 +610,23 @@ export class PaymentsService {
       if (userId && reservation.user?.id !== userId) continue;
       if (reservation.status !== 'HOLD') continue;
 
+      // Only if still HOLD at this instant: the expiry job may be ending the
+      // same hold right now, and exactly one of the two must win.
+      const code = this.generateConfirmationCode();
+      const won = await this.reservationRepository.update(
+        { id, status: 'HOLD' },
+        { status: 'CONFIRMED', confirmationCode: code },
+      );
+      if (!won.affected) continue;
       reservation.status = 'CONFIRMED';
-      reservation.confirmationCode = this.generateConfirmationCode();
-      await this.reservationRepository.save(reservation);
+      reservation.confirmationCode = code;
       confirmed.push(reservation);
 
       if (reservation.seat) {
         reservation.seat.status = 'BOOKED';
-        await this.seatRepository.save(reservation.seat);
+        await this.seatRepository.update(reservation.seat.id, {
+          status: 'BOOKED',
+        });
 
         if (reservation.ticket.event?.id) {
           this.ticketGateway.emitSeatUpdate(
