@@ -102,6 +102,155 @@ async function upsertGaTicket(
   return row.id;
 }
 
+/** Order ids of the refund test payments; all removed and remade on each run. */
+const REFUND_PREFIX = 'VTXTEST';
+const REFUND_TIER = 'Vé test hoàn tiền';
+const REFUND_PRICE = 150000;
+const REFUND_STOCK = 20;
+
+/**
+ * Payments for the admin "Refunds due" tab (Admin > Orders), one per case
+ * settlePaid can produce, plus one already refunded:
+ *  1. paid after the hold ran out: nothing booked, refund all;
+ *  2. two tickets, only one still held when the money came: refund one;
+ *  3. paid twice (a guest switched method and paid both): the first payment
+ *     booked the ticket, the second must go back in full;
+ *  4. already refunded: shows under "Refunded".
+ * They sit on their own tier of the standing-ticket event, whose stock is
+ * set to match the tickets they confirm.
+ */
+async function seedRefunds(eventId: number, users: number[]) {
+  await dataSource.query(`DELETE FROM payment WHERE "orderId" LIKE $1`, [
+    `${REFUND_PREFIX}%`,
+  ]);
+  let [tier] = await rows<{ id: number }>(
+    `SELECT id FROM ticket WHERE "eventId" = $1 AND type = $2`,
+    [eventId, REFUND_TIER],
+  );
+  if (tier) {
+    await dataSource.query(`DELETE FROM reservation WHERE "ticketId" = $1`, [
+      tier.id,
+    ]);
+  } else {
+    [tier] = await rows<{ id: number }>(
+      `INSERT INTO ticket (type, price, quantity, seating, "eventId", description)
+       VALUES ($1, $2, $3, 'GENERAL', $4, 'Hạng vé dùng cho dữ liệu kiểm thử hoàn tiền.') RETURNING id`,
+      [REFUND_TIER, REFUND_PRICE, REFUND_STOCK, eventId],
+    );
+  }
+
+  const hold = async (
+    status: 'CONFIRMED' | 'EXPIRED',
+    owner: { userId?: number; guestEmail?: string },
+    minutesAgo: number,
+  ) => {
+    const code =
+      status === 'CONFIRMED'
+        ? `VTX-TEST-${Math.random().toString(16).slice(2, 10).toUpperCase()}`
+        : null;
+    const [r] = await rows<{ id: number }>(
+      `INSERT INTO reservation ("userId", "guestEmail", "guestToken", "ticketId", status, "confirmationCode", "expiresAt", "createdAt")
+       VALUES ($1, $2, $3, $4, $5, $6, now() - make_interval(mins => $7 - 15), now() - make_interval(mins => $7))
+       RETURNING id`,
+      [
+        owner.userId ?? null,
+        owner.guestEmail ?? null,
+        owner.guestEmail ? `test-${Date.now()}-${minutesAgo}` : null,
+        tier.id,
+        status,
+        code,
+        minutesAgo,
+      ],
+    );
+    return r.id;
+  };
+
+  const pay = async (
+    suffix: string,
+    provider: string,
+    reservationIds: number[],
+    status: string,
+    responseCode: string,
+    userId: number | null,
+    minutesAgo: number,
+  ) => {
+    await dataSource.query(
+      `INSERT INTO payment ("orderId", provider, amount, status, "reservationIds", "responseCode", "vnpTransactionNo", "userId", "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() - make_interval(mins => $9), now() - make_interval(mins => $9 - 20))`,
+      [
+        `${REFUND_PREFIX}${suffix}`,
+        provider,
+        REFUND_PRICE * reservationIds.length,
+        status,
+        reservationIds.join(','),
+        responseCode,
+        `${Math.floor(10_000_000 + Math.random() * 89_999_999)}`,
+        userId,
+        minutesAgo,
+      ],
+    );
+  };
+
+  const [user1, user2] = users;
+  const guest = 'khach.tra.hai.lan@example.com';
+
+  // 1. Paid too late.
+  const late = await hold('EXPIRED', { userId: user1 }, 180);
+  await pay(
+    'LATE0001',
+    'VNPAY',
+    [late],
+    'REFUND_REQUIRED',
+    'CONFIRMED:0/1',
+    user1,
+    150,
+  );
+
+  // 2. One of two tickets lost.
+  const kept = await hold('CONFIRMED', { userId: user2 }, 120);
+  const lost = await hold('EXPIRED', { userId: user2 }, 120);
+  await pay(
+    'PART0001',
+    'MOMO',
+    [kept, lost],
+    'REFUND_REQUIRED',
+    'CONFIRMED:1/2',
+    user2,
+    100,
+  );
+
+  // 3. Paid twice: VietQR booked it, the earlier MoMo session paid too.
+  const twice = await hold('CONFIRMED', { guestEmail: guest }, 90);
+  await pay('TWICE001', 'VIETQR', [twice], 'SUCCESS', '00', null, 80);
+  await pay(
+    'TWICE002',
+    'MOMO',
+    [twice],
+    'REFUND_REQUIRED',
+    'CONFIRMED:0/1',
+    null,
+    75,
+  );
+
+  // 4. Refunded already.
+  const done = await hold('EXPIRED', { userId: user1 }, 60 * 24 * 2);
+  await pay(
+    'DONE0001',
+    'VNPAY',
+    [done],
+    'REFUNDED',
+    'CONFIRMED:0/1',
+    user1,
+    60 * 24 * 2 - 30,
+  );
+
+  // Stock: what is left after the tickets these confirm.
+  await dataSource.query(`UPDATE ticket SET quantity = $2 WHERE id = $1`, [
+    tier.id,
+    REFUND_STOCK - 2,
+  ]);
+}
+
 async function main() {
   assertLocal();
   await dataSource.initialize();
@@ -156,6 +305,10 @@ async function main() {
       `DELETE FROM reservation WHERE "ticketId" = $1 AND status = 'HOLD'`,
       [gaTicket],
     );
+    await seedRefunds(gaId, [
+      ids['tester.user@vietix.test'],
+      ids['tester.user2@vietix.test'],
+    ]);
 
     console.log('Test data ready.\n');
     console.log(`  Password for all test accounts: ${TEST_PASSWORD}`);
@@ -163,6 +316,9 @@ async function main() {
     if (extra.length) console.log(`  Also given a ticket: ${extra.join(', ')}`);
     console.log(`\n  Ended event (for reviews):   /events/${pastId}`);
     console.log(`  Standing-ticket event:       /events/${gaId}`);
+    console.log(
+      '  Refunds (Admin > Orders > Refunds due): 3 to refund, 1 refunded',
+    );
   } finally {
     await dataSource.destroy();
   }

@@ -591,6 +591,7 @@ const translations = {
     ad_rf_ticket_lost: 'Không giữ được',
     ad_rf_partly: 'Đã xác nhận {n}/{total} vé, chỉ hoàn tiền các vé không giữ được.',
     ad_rf_mark: 'Đã hoàn tiền',
+    ad_rf_paid_twice: 'Vé đã được thanh toán bằng một đơn khác: khách trả hai lần, hoàn toàn bộ đơn này.',
     ad_rf_confirm: 'Xác nhận đã hoàn {amount} cho đơn {order}?',
     ad_rf_fail: 'Không cập nhật được, vui lòng thử lại.',
 
@@ -1364,6 +1365,7 @@ const translations = {
     ad_rf_ticket_lost: 'Not held',
     ad_rf_partly: '{n}/{total} tickets were confirmed: refund only the rest.',
     ad_rf_mark: 'Refunded',
+    ad_rf_paid_twice: 'These tickets were paid by another payment: the buyer paid twice, refund all of this one.',
     ad_rf_confirm: 'Confirm you refunded {amount} for order {order}?',
     ad_rf_fail: 'Could not update, please try again.',
 

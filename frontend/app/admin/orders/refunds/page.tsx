@@ -33,14 +33,19 @@ interface Refund {
 type View = 'REFUND_REQUIRED' | 'REFUNDED';
 
 /**
- * What goes back to the buyer: the tickets that were not booked. When the
- * tickets are missing (deleted since), the whole payment.
+ * What goes back to the buyer. Nothing booked by this payment (paid too
+ * late, or the tickets were already paid by another payment): all of it.
+ * Partly booked: the tickets that are not confirmed.
  */
 const dueOf = (r: Refund) => {
-  if (!r.tickets.length) return r.amount;
+  if (!r.booked || !r.tickets.length) return r.amount;
   const lost = r.tickets.filter((tk) => tk.status !== 'CONFIRMED');
   return Math.min(r.amount, lost.reduce((s, tk) => s + tk.price, 0));
 };
+
+/** Booked by nothing here, yet confirmed: another payment paid for them. */
+const paidTwice = (r: Refund) =>
+  r.booked === 0 && r.tickets.length > 0 && r.tickets.every((tk) => tk.status === 'CONFIRMED');
 
 /**
  * Payments that came in for tickets no longer held: paid after the hold ran
@@ -160,6 +165,7 @@ export default function AdminRefunds() {
                         </span>
                       </div>
                     ))}
+                    {paidTwice(r) && <div className="adm-rf-sub">{t.ad_rf_paid_twice}</div>}
                     {r.booked !== null && r.booked > 0 && (
                       <div className="adm-rf-sub">{fmt(t.ad_rf_partly, { n: r.booked, total: r.tickets.length })}</div>
                     )}
