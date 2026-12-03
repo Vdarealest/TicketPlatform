@@ -126,7 +126,7 @@ function EventsContent() {
     activeCount > 0 || filters.search.trim() !== '' || filters.sort !== 'soonest';
 
   return (
-    <main className="evp-root">
+    <div className="evp-root">
       <div className="evp-header">
         <h1 className="evp-title">{t.events_title}</h1>
       </div>
@@ -337,7 +337,7 @@ function EventsContent() {
           ))}
         </div>
       )}
-    </main>
+    </div>
   );
 }
 

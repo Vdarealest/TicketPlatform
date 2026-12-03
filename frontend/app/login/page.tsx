@@ -35,7 +35,7 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="lp-root">
+    <div className="lp-root">
       <div className="lp-bg" />
       <div className="lp-card">
         <Link href="/" className="lp-logo">Vietix</Link>
@@ -109,6 +109,6 @@ export default function LoginPage() {
           <Link href="/register" className="lp-footer-link">{t.login_register}</Link>
         </p>
       </div>
-    </main>
+    </div>
   );
 }

@@ -642,7 +642,7 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
   return (
     // Follows the site theme; only the hero stage stays dark (it sits on a
     // darkened copy of the poster).
-    <main className="edp-root">
+    <div className="edp-root">
 
       {/* Hero stage — poster shown whole over a blurred copy of itself */}
       <section className="edp-stage">
@@ -798,6 +798,6 @@ export default function EventDetailClient({ initialEvent }: { initialEvent: Even
       {onSale && formattedMinPrice && (
         <MobileBuyBar event={event} price={formattedMinPrice} ctaRef={heroCtaRef} />
       )}
-    </main>
+    </div>
   );
 }

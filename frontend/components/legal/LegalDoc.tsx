@@ -36,7 +36,7 @@ export default function LegalDoc({ doc }: { doc: Record<string, LegalDocContent>
   const content = doc[lang] || doc.vi;
 
   return (
-    <main className="sp-root">
+    <div className="sp-root">
       <div className="sp-wrap sp-wrap--narrow">
         <div className="sp-header">
           <h1 className="sp-title">{content.title}</h1>
@@ -62,6 +62,6 @@ export default function LegalDoc({ doc }: { doc: Record<string, LegalDocContent>
           ))}
         </div>
       </div>
-    </main>
+    </div>
   );
 }

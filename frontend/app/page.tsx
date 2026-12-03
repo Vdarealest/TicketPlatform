@@ -68,7 +68,7 @@ export default function Home() {
   const onSaleEvents = visibleEvents.slice(4).filter((e) => effectiveSaleStatus(e) === 'ON_SALE').slice(0, 8);
 
   return (
-    <main className="home-root">
+    <div className="home-root">
       {n > 0 && (
         <section
           className="home-hero"
@@ -178,6 +178,6 @@ export default function Home() {
           </>
         )}
       </div>
-    </main>
+    </div>
   );
 }

@@ -34,7 +34,9 @@ function rowName(index: number): string {
 }
 
 export function getZoneColor(type: string, index = 0) {
-  return ZONE_COLORS[type.toLowerCase()] ?? FALLBACK_COLORS[index % FALLBACK_COLORS.length];
+  // Never undefined: a negative index (tier not found) still gets a colour.
+  const n = FALLBACK_COLORS.length;
+  return ZONE_COLORS[type.toLowerCase()] ?? FALLBACK_COLORS[((index % n) + n) % n];
 }
 
 interface RenderRow {

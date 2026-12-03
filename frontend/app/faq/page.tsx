@@ -53,7 +53,7 @@ export default function FaqPage() {
   const data = lang === 'en' ? FAQ_EN : FAQ_VI;
 
   return (
-    <main className="sp-root">
+    <div className="sp-root">
       <div className="sp-wrap">
         <div className="sp-header">
           <h1 className="sp-title">{t.faq_title}</h1>
@@ -65,6 +65,6 @@ export default function FaqPage() {
           ))}
         </div>
       </div>
-    </main>
+    </div>
   );
 }

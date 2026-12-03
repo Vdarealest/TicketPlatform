@@ -14,7 +14,7 @@ const API_BASE = API_URL;
 
 export function resolveImageUrl(
   path?: string | null,
-  fallback = '/img/placeholder.jpg',
+  fallback = '/img/placeholder.svg',
 ): string {
   if (!path) return fallback;
   if (path.startsWith('http://') || path.startsWith('https://')) return path;

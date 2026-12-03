@@ -206,7 +206,7 @@ export default function ForgotPasswordPage() {
   const otpFilled = otp.trim().length === 6;
 
   return (
-    <main className="lp-root">
+    <div className="lp-root">
       <div className="lp-bg" />
       <div className="lp-card">
         <Link href="/" className="lp-logo">Vietix</Link>
@@ -386,6 +386,6 @@ export default function ForgotPasswordPage() {
           </>
         )}
       </div>
-    </main>
+    </div>
   );
 }

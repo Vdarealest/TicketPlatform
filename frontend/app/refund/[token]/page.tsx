@@ -67,7 +67,7 @@ export default function RefundAccountPage() {
   };
 
   return (
-    <main className="lp-root">
+    <div className="lp-root">
       <div className="lp-bg" />
       <div className="lp-card">
         <Link href="/" className="lp-logo">Vietix</Link>
@@ -160,6 +160,6 @@ export default function RefundAccountPage() {
           </form>
         )}
       </div>
-    </main>
+    </div>
   );
 }

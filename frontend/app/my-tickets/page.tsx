@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { createPortal } from 'react-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import api from '@/lib/api';
 import { useTranslation } from '@/lib/i18n';
@@ -127,14 +128,43 @@ function TicketQr({ code }: { code: string | null }) {
     );
   }
   return (
+    // Dark on white with a quiet border, whatever the theme: scanners
+    // need the contrast.
     <QRCodeSVG
       value={code}
       size={72}
       level="M"
-      bgColor="transparent"
-      fgColor="#1a1a2e"
+      bgColor="#ffffff"
+      fgColor="#111111"
+      marginSize={2}
       className="tk-qr-svg"
     />
+  );
+}
+
+/** The QR at full size, to show at the gate. */
+function QrViewer({ code, title, seat, type, onClose }: {
+  code: string; title: string; seat?: string; type: string; onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  // On <body>: inside the ticket card it was clipped by the card's box.
+  return createPortal(
+    <div className="tk-qrview" role="dialog" aria-modal="true" aria-label={t.mt_qr_title} onClick={onClose}>
+      <div className="tk-qrview__card" onClick={(e) => e.stopPropagation()}>
+        <p className="tk-qrview__title">{title}</p>
+        <p className="tk-qrview__sub">{type}{seat ? ` · ${t.mt_seat} ${seat}` : ''}</p>
+        <QRCodeSVG value={code} size={240} level="M" bgColor="#ffffff" fgColor="#111111" marginSize={2} className="tk-qrview__qr" />
+        <p className="tk-qrview__code">{code}</p>
+        <p className="tk-qrview__hint">{t.mt_qr_hint}</p>
+        <button type="button" className="tk-qrview__close" onClick={onClose} autoFocus>{t.mt_qr_close}</button>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -183,6 +213,7 @@ function TicketCard({ r, review, onReview }: {
   const price      = r.ticket?.price ?? 0;
   const type       = r.ticket?.type ?? '—';
   const seatLabel  = r.seat?.label;
+  const [qrOpen, setQrOpen] = useState(false);
 
   return (
     <article className={`tk-card${isExpired ? ' tk-card--expired' : ''}`}>
@@ -229,9 +260,18 @@ function TicketCard({ r, review, onReview }: {
         <span className="tk-stub-logo">Vietix</span>
         <div className="tk-price">{fmtPrice(price)}</div>
         <span className={`tk-badge ${s.cls}`}>{s.label}</span>
-        <div className="tk-qr-wrap">
-          <TicketQr code={r.confirmationCode} />
-        </div>
+        {r.confirmationCode && !isExpired ? (
+          <button type="button" className="tk-qr-wrap tk-qr-wrap--btn" onClick={() => setQrOpen(true)} aria-label={t.mt_qr_open}>
+            <TicketQr code={r.confirmationCode} />
+          </button>
+        ) : (
+          <div className="tk-qr-wrap">
+            <TicketQr code={r.confirmationCode} />
+          </div>
+        )}
+        {qrOpen && r.confirmationCode && (
+          <QrViewer code={r.confirmationCode} title={eventTitle} seat={seatLabel} type={type} onClose={() => setQrOpen(false)} />
+        )}
         {r.confirmationCode && (
           <p style={{ margin: '4px 0 0', fontSize: 9, color: '#9ca3af', fontFamily: 'monospace', textAlign: 'center', wordBreak: 'break-all' }}>
             {r.confirmationCode}
@@ -305,7 +345,7 @@ export default function MyTicketsPage() {
   const visible = useMemo(() => applyFilter(reservations, filter), [reservations, filter]);
 
   return (
-    <main className="mt-root">
+    <div className="mt-root">
       <div className="mt-wrap">
 
         {/* header */}
@@ -396,6 +436,6 @@ export default function MyTicketsPage() {
         )}
 
       </div>
-    </main>
+    </div>
   );
 }

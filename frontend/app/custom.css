@@ -8525,3 +8525,16 @@ textarea.adm-bw-input[rows="6"] { min-height: 150px; }
 .od-lines { width: 100%; border-collapse: collapse; font-size: 13px; }
 .od-lines td { padding: 6px 8px; border-top: 1px solid var(--border-input); }
 .od-lines__me td { background: rgba(224, 32, 32, 0.05); font-weight: 600; }
+
+/* ── My tickets: QR on white, and the full-size viewer ── */
+.tk-qr-wrap--btn { all: unset; display: block; width: 52px; height: 52px; margin-top: 2px; cursor: zoom-in; border-radius: 6px; overflow: hidden; background: #fff; }
+.tk-qr-wrap--btn:focus-visible { outline: 2px solid #e02020; outline-offset: 2px; }
+.tk-qrview { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.72); display: grid; place-items: center; padding: 20px; }
+.tk-qrview__card { background: #fff; color: #111; border-radius: 18px; padding: 22px 22px 18px; width: min(340px, 100%); text-align: center; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
+.tk-qrview__title { font-weight: 800; font-size: 16px; margin: 0; line-height: 1.35; }
+.tk-qrview__sub { font-size: 13px; color: #555; margin: 4px 0 14px; }
+.tk-qrview__qr { width: 100%; height: auto; max-width: 260px; display: block; margin: 0 auto; }
+.tk-qrview__code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; letter-spacing: .04em; margin: 10px 0 6px; word-break: break-all; }
+.tk-qrview__hint { font-size: 12px; color: #666; margin: 0 0 14px; }
+.tk-qrview__close { all: unset; cursor: pointer; padding: 9px 22px; border-radius: 10px; background: #111; color: #fff; font-weight: 600; font-size: 14px; }
+.tk-qrview__close:focus-visible { outline: 2px solid #e02020; outline-offset: 2px; }

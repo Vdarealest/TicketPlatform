@@ -33,14 +33,14 @@ function GoogleCallbackInner() {
   }, [router, searchParams]);
 
   return (
-    <main className="lp-root">
+    <div className="lp-root">
       <div className="lp-bg" />
       <div className="lp-card" style={{ alignItems: 'center', gap: 16 }}>
         <span className="lp-logo">Vietix</span>
         <div className="edp-spinner" style={{ width: 32, height: 32, margin: '8px 0' }} />
         <p style={{ color: '#9ea5ad', fontSize: 14 }}>{t.auth_google_verifying}</p>
       </div>
-    </main>
+    </div>
   );
 }
 

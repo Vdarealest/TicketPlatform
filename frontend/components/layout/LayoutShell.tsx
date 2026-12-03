@@ -15,6 +15,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
   return (
     <>
       <Navbar />
+      {/* The one <main> of every public page: pages use plain boxes inside it. */}
       <main className="flex-1">{children}</main>
       <Footer />
     </>

@@ -95,7 +95,11 @@ function BulkCheckoutContent() {
     let active = true;
     setLoading(true);
     api.post('/reservations/bulk/details', { ids, guestToken })
-      .then((res) => { if (active) setReservations(res.data); })
+      // Seats in reading order: A2 before A10, P5 before P6.
+      .then((res: { data: ReservationItem[] }) => {
+        if (active) setReservations([...res.data].sort((x, y) =>
+          (x.seat?.label ?? '').localeCompare(y.seat?.label ?? '', undefined, { numeric: true }) || x.id - y.id));
+      })
       .catch(() => { if (active) setLoadError('co_load_failed'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -181,7 +185,7 @@ function BulkCheckoutContent() {
   const bannerSrc = cdnImage(event.bannerUrl, 200);
 
   return (
-    <main className="tsp-root">
+    <div className="tsp-root">
       {/* Leaving with seats held asks first. Before a QR is made, leaving lets
           the seats go at once; after, they stay held to the end, since the
           buyer may already have sent the money (a late transfer still
@@ -200,7 +204,7 @@ function BulkCheckoutContent() {
         <div className="tsp-header">
           <Link href={`/events/${event.id}/tickets`} className="tsp-back">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M9.5 3L5 8l4.5 5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
-            {t.co_back_to_seats}
+            {reservations.some((r) => r.seat) ? t.co_back_to_seats : t.co_back_to_tickets}
           </Link>
           <div className="tsp-header__main">
             <img
@@ -391,7 +395,7 @@ function BulkCheckoutContent() {
           )}
         </div>
       </div>
-    </main>
+    </div>
   );
 }
 

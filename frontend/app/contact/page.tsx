@@ -27,7 +27,7 @@ export default function ContactPage() {
   };
 
   return (
-    <main className="sp-root">
+    <div className="sp-root">
       <div className="sp-wrap">
         <div className="sp-header">
           <h1 className="sp-title">{t.contact_title}</h1>
@@ -110,6 +110,6 @@ export default function ContactPage() {
           </div>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

@@ -8,7 +8,7 @@ export default function NotFoundView({ kind = 'page' }: { kind?: 'page' | 'event
   const { t } = useTranslation();
   const isEvent = kind === 'event';
   return (
-    <main className="nf-root">
+    <div className="nf-root">
       <p className="nf-code">404</p>
       <h1 className="nf-title">{isEvent ? t.nf_event_title : t.nf_title}</h1>
       <p className="nf-text">{isEvent ? t.nf_event_text : t.nf_text}</p>
@@ -16,6 +16,6 @@ export default function NotFoundView({ kind = 'page' }: { kind?: 'page' | 'event
         <Link href="/events" className="nf-btn nf-btn--primary">{t.nf_browse}</Link>
         <Link href="/" className="nf-btn">{t.nf_home}</Link>
       </div>
-    </main>
+    </div>
   );
 }

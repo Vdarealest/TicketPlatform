@@ -324,7 +324,13 @@ export default function TicketSelectionPage() {
   const anyBuyable = tickets.some((tk) => { const a = availabilityOf(tk); return a.released && a.available > 0; });
   // Dearest first, as box offices list them.
   const ordered = [...tickets].sort((a, b) => b.price - a.price);
-  const colorOf = (tk: Ticket) => tierColors?.get(tk.id) ?? tk.color ?? getZoneColor(tk.type, tickets.indexOf(tk)).color;
+  // By id, not by object: live updates replace the ticket objects, and the
+  // tier the buyer picked must keep its colour (a lookup by object found
+  // nothing and crashed the page).
+  const indexOfTier = (tk: Ticket) => tickets.findIndex((x) => x.id === tk.id);
+  // The picked tier as the latest live update has it (tickets left).
+  const liveSelected = selectedTicket ? tickets.find((x) => x.id === selectedTicket.id) ?? selectedTicket : null;
+  const colorOf = (tk: Ticket) => tierColors?.get(tk.id) ?? tk.color ?? getZoneColor(tk.type, indexOfTier(tk)).color;
   const openGaTier = (ticket: Ticket) => {
     setHoldError(null);
     if (selectedTicket?.id !== ticket.id) setGaQuantity(1);
@@ -363,7 +369,7 @@ export default function TicketSelectionPage() {
   ) : null;
 
   return (
-    <main className="tsp-root">
+    <div className="tsp-root">
       <div className="tsp-inner">
         {/* Header */}
         <div className="tsp-header">
@@ -435,7 +441,7 @@ export default function TicketSelectionPage() {
               <TicketTypeCard
                 key={ticket.id}
                 ticket={ticket}
-                index={tickets.indexOf(ticket)}
+                index={indexOfTier(ticket)}
                 color={tierColors?.get(ticket.id)}
                 selected={selectedTicket?.id === ticket.id}
                 available={availabilityOf(ticket).available}
@@ -553,15 +559,15 @@ export default function TicketSelectionPage() {
         </div>
       )}
 
-      {gaOnly && gaOpen && selectedTicket && !timeUp && (
+      {gaOnly && gaOpen && liveSelected && !timeUp && (
         <GaQuantityDialog
           event={event}
-          ticket={selectedTicket}
-          color={colorOf(selectedTicket)}
-          available={availabilityOf(selectedTicket).available}
+          ticket={liveSelected}
+          color={colorOf(liveSelected)}
+          available={availabilityOf(liveSelected).available}
           max={MAX_SEATS}
           quantity={gaQuantity}
-          onQuantity={(q) => setGaQuantity(Math.min(MAX_SEATS, availabilityOf(selectedTicket).available, Math.max(1, q)))}
+          onQuantity={(q) => setGaQuantity(Math.min(MAX_SEATS, availabilityOf(liveSelected).available, Math.max(1, q)))}
           timerEnd={timerEnd}
           guestField={guestField}
           error={holdError}
@@ -609,6 +615,6 @@ export default function TicketSelectionPage() {
           </div>
         </div>
       </div>}
-    </main>
+    </div>
   );
 }

@@ -438,7 +438,7 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <main className="pp-root">
+      <div className="pp-root">
         <div className="pp-wrap">
           <div className="pp-hero-card">
             <div className="pp-sk-circle" />
@@ -446,7 +446,7 @@ export default function ProfilePage() {
             <div className="pp-sk-line" style={{ width: '60%', height: 12 }} />
           </div>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -466,7 +466,7 @@ export default function ProfilePage() {
     : null;
 
   return (
-    <main className="pp-root">
+    <div className="pp-root">
       <div className="pp-wrap">
 
         {/* ── hero ─────────────────────────────────── */}
@@ -663,6 +663,6 @@ export default function ProfilePage() {
         />
       )}
       {showPw && <ChangePasswordModal onClose={() => setShowPw(false)} />}
-    </main>
+    </div>
   );
 }
