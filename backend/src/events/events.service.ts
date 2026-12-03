@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { Event } from './entities/event.entity';
+import { FOLD_FROM, FOLD_TO, foldSql, searchWords } from './search-text';
 
 export interface EventFilters {
   search?: string;
@@ -77,11 +78,22 @@ export class EventsService {
       // Hide drafts from the public listing.
       .where("event.status != 'DRAFT'");
 
-    if (filters.search?.trim()) {
-      qb.andWhere('LOWER(event.title) LIKE LOWER(:search)', {
-        search: `%${filters.search.trim()}%`,
+    // Every word must appear in the title, the location or the venue's name,
+    // ignoring accents and case: "cau dat da lat" finds "Cầu Đất … Đà Lạt".
+    const words = searchWords(filters.search ?? '');
+    const where = searchWords(filters.location ?? '');
+    if (words.length || where.length) {
+      qb.leftJoin('event.venue', 'venue').setParameters({
+        foldFrom: FOLD_FROM,
+        foldTo: FOLD_TO,
       });
     }
+    const haystack = foldSql(
+      `concat_ws(' ', event.title, event.location, venue.name, venue.address)`,
+    );
+    words.forEach((word, i) => {
+      qb.andWhere(`${haystack} LIKE :w${i}`, { [`w${i}`]: `%${word}%` });
+    });
 
     if (filters.category?.trim()) {
       qb.andWhere('event.category = :category', {
@@ -89,10 +101,11 @@ export class EventsService {
       });
     }
 
-    if (filters.location?.trim()) {
-      qb.andWhere('LOWER(event.location) LIKE LOWER(:location)', {
-        location: `%${filters.location.trim()}%`,
-      });
+    if (where.length) {
+      qb.andWhere(
+        `${foldSql(`concat_ws(' ', event.location, venue.name, venue.address)`)} LIKE :where`,
+        { where: `%${where.join(' ')}%` },
+      );
     }
 
     if (filters.dateFrom) {
