@@ -204,4 +204,18 @@ export class AdminController {
   getOrders(@Query('status') status?: string) {
     return this.adminService.getOrders(status);
   }
+
+  // ─── Refunds ──────────────────────────────────────────────────────────────
+
+  @Get('refunds')
+  getRefunds(@Query('status') status?: string) {
+    return this.adminService.getRefunds(
+      status === 'REFUNDED' ? 'REFUNDED' : 'REFUND_REQUIRED',
+    );
+  }
+
+  @Post('refunds/:id/done')
+  markRefunded(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.markRefunded(id);
+  }
 }

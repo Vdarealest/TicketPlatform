@@ -15,6 +15,7 @@ import { Seat } from '../tickets/entities/seat.entity';
 import { Reservation } from '../reservations/entities/reservation.entity';
 import { Venue } from '../venues/venue.entity';
 import { Review } from '../reviews/entities/review.entity';
+import { Payment } from '../payments/entities/payment.entity';
 import type { LayoutSection, SeatLayout } from '../venues/seat-layout';
 
 @Injectable()
@@ -28,6 +29,7 @@ export class AdminService {
     private reservationsRepo: Repository<Reservation>,
     @InjectRepository(Venue) private venuesRepo: Repository<Venue>,
     @InjectRepository(Review) private reviewsRepo: Repository<Review>,
+    @InjectRepository(Payment) private paymentsRepo: Repository<Payment>,
   ) {}
 
   // ─── Dashboard Stats ─────────────────────────────────────────────────────
@@ -752,6 +754,74 @@ export class AdminService {
   }
 
   // ─── Reservations / Orders ────────────────────────────────────────────────
+
+  // ─── Refunds ──────────────────────────────────────────────────────────────
+
+  /**
+   * Payments whose money came in for tickets that were no longer held (paid
+   * too late, or twice). Someone has to send that money back by hand, in the
+   * gateway's merchant portal or by bank transfer. Newest first.
+   */
+  async getRefunds(status: 'REFUND_REQUIRED' | 'REFUNDED') {
+    const payments = await this.paymentsRepo.find({
+      where: { status },
+      relations: ['user'],
+      order: { updatedAt: 'DESC' },
+      take: 200,
+    });
+    const ids = [
+      ...new Set(payments.flatMap((p) => p.reservationIds.map(Number))),
+    ];
+    const reservations = ids.length
+      ? await this.reservationsRepo.find({
+          where: { id: In(ids) },
+          relations: ['ticket', 'ticket.event', 'seat'],
+        })
+      : [];
+    const byId = new Map(reservations.map((r) => [r.id, r]));
+
+    return payments.map((p) => {
+      const items = p.reservationIds
+        .map((id) => byId.get(Number(id)))
+        .filter((r): r is Reservation => !!r);
+      // "CONFIRMED:1/2" from settlePaid: how many of the tickets were booked.
+      const m = /^CONFIRMED:(\d+)\/(\d+)$/.exec(p.responseCode ?? '');
+      return {
+        id: p.id,
+        orderId: p.orderId,
+        provider: p.provider,
+        amount: Number(p.amount),
+        status: p.status,
+        transactionNo: p.vnpTransactionNo || null,
+        email: p.user?.email ?? items[0]?.guestEmail ?? null,
+        booked: m ? Number(m[1]) : null,
+        tickets: items.map((r) => ({
+          id: r.id,
+          status: r.status,
+          event: r.ticket?.event?.title ?? null,
+          type: r.ticket?.type ?? null,
+          seat: r.seat?.label ?? null,
+          price: Number(r.ticket?.price ?? 0),
+        })),
+        createdAt: p.createdAt,
+        updatedAt: p.updatedAt,
+      };
+    });
+  }
+
+  /** The admin sent the money back: the payment leaves the to-do list. */
+  async markRefunded(paymentId: number) {
+    const res = await this.paymentsRepo.update(
+      { id: paymentId, status: 'REFUND_REQUIRED' },
+      { status: 'REFUNDED' },
+    );
+    if (!res.affected) {
+      throw new BadRequestException(
+        'Đơn này không ở trạng thái cần hoàn tiền.',
+      );
+    }
+    return { message: 'Đã đánh dấu đã hoàn tiền.' };
+  }
 
   async getOrders(status?: string) {
     const where: FindOptionsWhere<Reservation> = status ? { status } : {};

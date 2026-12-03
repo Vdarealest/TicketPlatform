@@ -334,6 +334,41 @@ describe('Booking under concurrency (e2e)', () => {
       expect(await quantityOf(ticketId)).toBe(4);
     });
 
+    it('lists payments to refund and marks them refunded once', async () => {
+      const ticketId = await addTier('Refund tier', 5, 'GENERAL');
+      const [r] = await db.query(
+        `INSERT INTO reservation ("ticketId", "guestEmail", status, "expiresAt")
+         VALUES ($1, 'late@example.com', 'EXPIRED', now()) RETURNING id`,
+        [ticketId],
+      );
+      const orderId = `VTX${Date.now()}LATE`;
+      const [p] = await db.query(
+        `INSERT INTO payment ("orderId", provider, amount, status, "reservationIds", "responseCode")
+         VALUES ($1, 'VNPAY', 100000, 'REFUND_REQUIRED', $2, 'CONFIRMED:0/1') RETURNING id`,
+        [orderId, String(r.id)],
+      );
+
+      const list = await api().get('/admin/refunds').set(admin).expect(200);
+      const row = list.body.find((x: { id: number }) => x.id === p.id);
+      expect(row).toMatchObject({
+        orderId,
+        amount: 100000,
+        email: 'late@example.com',
+        booked: 0,
+        tickets: [expect.objectContaining({ status: 'EXPIRED' })],
+      });
+
+      await api().post(`/admin/refunds/${p.id}/done`).set(admin).expect(201);
+      await api().post(`/admin/refunds/${p.id}/done`).set(admin).expect(400);
+      const done = await api()
+        .get('/admin/refunds?status=REFUNDED')
+        .set(admin)
+        .expect(200);
+      expect(done.body.map((x: { id: number }) => x.id)).toContain(p.id);
+      await api().get('/admin/refunds').expect(401);
+      await db.query(`DELETE FROM payment WHERE id = $1`, [p.id]);
+    });
+
     it('refuses to delete a tier or event with tickets held or sold', async () => {
       const ticketId = await addTier('Admin delete', 5, 'GENERAL');
       await holdStanding(ticketId, 1, 0);

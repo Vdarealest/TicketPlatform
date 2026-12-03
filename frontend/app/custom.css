@@ -8241,3 +8241,55 @@ textarea.adm-bw-input[rows="6"] { min-height: 150px; }
   color: var(--text-tertiary);
   white-space: nowrap;
 }
+/* Tier name: room for a real name; the other fields wrap below if needed. */
+.admin-ticket-row > input:first-child { min-width: 200px; }
+
+/* ── Admin refunds ─────────────────────────────────────────────────────── */
+.adm-rf-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e02020;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.adm-rf-intro {
+  max-width: 760px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.adm-rf-sub {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.adm-rf-ticket {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+.adm-rf-ticket__name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.adm-rf-error {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(224, 32, 32, 0.08);
+  color: #e02020;
+  font-size: 13px;
+}
+.adm-rf-tickets { max-width: 340px; }
+.adm-rf-tickets .adm-rf-sub { white-space: normal; }

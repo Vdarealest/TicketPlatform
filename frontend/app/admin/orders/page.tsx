@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import api from '../../../lib/api';
 import { formatCurrencyVND } from '../../../lib/format';
 import { useTranslation, fmt, type TranslationKey } from '../../../lib/i18n';
+import OrderTabs from './OrderTabs';
 
 interface OrderItem {
   id: number;
@@ -75,6 +76,7 @@ export default function AdminOrders() {
           {fmt(t.ad_or_total, { n: orders.length })}
         </span>
       </div>
+      <OrderTabs />
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 20, flexWrap: 'wrap' }}>
         {STATUS_OPTIONS.map((opt) => (

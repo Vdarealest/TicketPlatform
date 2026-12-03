@@ -1,0 +1,197 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import api, { apiErrorMessage } from '@/lib/api';
+import { formatCurrencyVND } from '@/lib/format';
+import { useTranslation, fmt } from '@/lib/i18n';
+import OrderTabs from '../OrderTabs';
+
+interface RefundTicket {
+  id: number;
+  status: string;
+  event: string | null;
+  type: string | null;
+  seat: string | null;
+  price: number;
+}
+
+interface Refund {
+  id: number;
+  orderId: string;
+  provider: string;
+  amount: number;
+  status: 'REFUND_REQUIRED' | 'REFUNDED';
+  transactionNo: string | null;
+  email: string | null;
+  /** How many of the tickets were booked after all (null: unknown). */
+  booked: number | null;
+  tickets: RefundTicket[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+type View = 'REFUND_REQUIRED' | 'REFUNDED';
+
+/**
+ * What goes back to the buyer: the tickets that were not booked. When the
+ * tickets are missing (deleted since), the whole payment.
+ */
+const dueOf = (r: Refund) => {
+  if (!r.tickets.length) return r.amount;
+  const lost = r.tickets.filter((tk) => tk.status !== 'CONFIRMED');
+  return Math.min(r.amount, lost.reduce((s, tk) => s + tk.price, 0));
+};
+
+/**
+ * Payments that came in for tickets no longer held: paid after the hold ran
+ * out, or paid twice. The money has to go back by hand (gateway portal or
+ * bank transfer); this page is the to-do list for that.
+ */
+export default function AdminRefunds() {
+  const { t } = useTranslation();
+  const [view, setView] = useState<View>('REFUND_REQUIRED');
+  const [rows, setRows] = useState<Refund[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [error, setError] = useState('');
+
+  const fetchRows = useCallback(
+    (v: View) => api.get<Refund[]>(`/admin/refunds?status=${v}`).then((res) => res.data),
+    [],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchRows(view)
+      .then((data) => { if (!cancelled) setRows(data); })
+      .catch(() => { if (!cancelled) setRows([]); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [view, fetchRows]);
+
+  const switchView = (v: View) => {
+    if (v === view) return;
+    setLoading(true);
+    setError('');
+    setView(v);
+  };
+
+  const markDone = async (r: Refund) => {
+    if (!window.confirm(fmt(t.ad_rf_confirm, { amount: formatCurrencyVND(dueOf(r)), order: r.orderId }))) return;
+    setBusy(r.id);
+    setError('');
+    try {
+      await api.post(`/admin/refunds/${r.id}/done`);
+      setRows((all) => all.filter((x) => x.id !== r.id));
+      window.dispatchEvent(new Event('refunds-changed'));
+    } catch (err) {
+      setError(apiErrorMessage(err, t.ad_rf_fail));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const total = rows.reduce((s, r) => s + dueOf(r), 0);
+
+  return (
+    <>
+      <div className="admin-page-header">
+        <h1 className="admin-page-title">{t.ad_or_title}</h1>
+      </div>
+      <OrderTabs />
+
+      <p className="adm-rf-intro">{t.ad_rf_intro}</p>
+
+      <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+        {(['REFUND_REQUIRED', 'REFUNDED'] as View[]).map((v) => (
+          <button
+            key={v}
+            type="button"
+            className={`admin-btn admin-btn--sm ${view === v ? 'admin-btn--primary' : 'admin-btn--ghost'}`}
+            onClick={() => switchView(v)}
+          >
+            {v === 'REFUND_REQUIRED' ? t.ad_rf_view_todo : t.ad_rf_view_done}
+          </button>
+        ))}
+        {!loading && rows.length > 0 && (
+          <span style={{ fontSize: 13, color: 'var(--text-tertiary)', marginLeft: 8 }}>
+            {fmt(t.ad_rf_sum, { n: rows.length, amount: formatCurrencyVND(total) })}
+          </span>
+        )}
+      </div>
+
+      {error && <p className="adm-rf-error" role="alert">{error}</p>}
+
+      {loading ? (
+        <div className="admin-loading"><div className="edp-spinner" /></div>
+      ) : rows.length === 0 ? (
+        <div className="admin-empty">{view === 'REFUND_REQUIRED' ? t.ad_rf_empty : t.ad_rf_empty_done}</div>
+      ) : (
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>{t.ad_rf_th_order}</th>
+                <th>Email</th>
+                <th>{t.ad_rf_th_tickets}</th>
+                <th>{t.ad_rf_th_amount}</th>
+                <th>{t.ad_rf_th_paid}</th>
+                {view === 'REFUND_REQUIRED' && <th aria-label={t.ad_rf_mark} />}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <div style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 600 }}>{r.orderId}</div>
+                    <div className="adm-rf-sub">
+                      {r.provider}{r.transactionNo ? ` · ${t.ad_rf_tx} ${r.transactionNo}` : ''}
+                    </div>
+                  </td>
+                  <td>{r.email || '—'}</td>
+                  <td className="adm-rf-tickets">
+                    {r.tickets.map((tk) => (
+                      <div key={tk.id} className="adm-rf-ticket">
+                        <span className="adm-rf-ticket__name">
+                          {tk.event ?? '—'} · {tk.type ?? '—'}{tk.seat ? ` · ${tk.seat}` : ''}
+                        </span>
+                        <span className={`admin-badge ${tk.status === 'CONFIRMED' ? 'admin-badge--confirmed' : 'admin-badge--expired'}`}>
+                          {tk.status === 'CONFIRMED' ? t.ad_rf_ticket_booked : t.ad_rf_ticket_lost}
+                        </span>
+                      </div>
+                    ))}
+                    {r.booked !== null && r.booked > 0 && (
+                      <div className="adm-rf-sub">{fmt(t.ad_rf_partly, { n: r.booked, total: r.tickets.length })}</div>
+                    )}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <div style={{ fontWeight: 700 }}>{formatCurrencyVND(dueOf(r))}</div>
+                    {dueOf(r) !== r.amount && (
+                      <div className="adm-rf-sub">{fmt(t.ad_rf_paid_of, { amount: formatCurrencyVND(r.amount) })}</div>
+                    )}
+                  </td>
+                  <td style={{ color: 'var(--text-tertiary)', fontSize: 12, whiteSpace: 'nowrap' }}>
+                    {new Date(view === 'REFUNDED' ? r.updatedAt : r.createdAt).toLocaleString('vi-VN')}
+                  </td>
+                  {view === 'REFUND_REQUIRED' && (
+                    <td>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn--sm admin-btn--primary"
+                        style={{ whiteSpace: 'nowrap' }}
+                        disabled={busy === r.id}
+                        onClick={() => markDone(r)}
+                      >
+                        {t.ad_rf_mark}
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
