@@ -23,7 +23,13 @@ function onSaleEvent(over: Row = {}) {
  * rolled back, which is the property these tests care about most.
  */
 function setup(
-  opts: { ticket?: Row | null; seats?: Row[]; findOne?: Row | null } = {},
+  opts: {
+    ticket?: Row | null;
+    seats?: Row[];
+    findOne?: Row | null;
+    /** Rows a conditional UPDATE changes (0: someone else got there first). */
+    updateAffected?: number;
+  } = {},
 ) {
   const seats = new Map((opts.seats ?? []).map((s) => [s.id, s]));
   let nextId = 1;
@@ -68,7 +74,18 @@ function setup(
         saved.push(x);
         return x;
       }),
-      findOne: jest.fn(async () => opts.findOne ?? null),
+      findOne: jest.fn(async (entity: unknown) =>
+        entity === Ticket
+          ? (opts.findOne?.ticket ?? null)
+          : (opts.findOne ?? null),
+      ),
+      update: jest.fn(async () => ({ affected: opts.updateAffected ?? 1 })),
+      // quantity = quantity + n, applied to the reservation's ticket.
+      increment: jest.fn(
+        async (_e: unknown, _w: unknown, _col: string, n: number) => {
+          if (opts.findOne?.ticket) opts.findOne.ticket.quantity += n;
+        },
+      ),
     },
   };
 
@@ -327,6 +344,34 @@ describe('ReservationsService', () => {
 
       expect(res.message).toBe('Reservation already processed');
       expect(r.ticket.quantity).toBe(3);
+      expect(queryRunner.manager.save).not.toHaveBeenCalled();
+    });
+
+    it('gives nothing back when a payment confirmed the hold a moment earlier', async () => {
+      const r = held(); // read as HOLD, but the conditional UPDATE misses
+      const { service, queryRunner, gateway } = setup({
+        findOne: r,
+        updateAffected: 0,
+      });
+
+      const res = await service.cancelReservation(1, { userId: 7 });
+
+      expect(res.message).toBe('Reservation already processed');
+      expect(queryRunner.manager.increment).not.toHaveBeenCalled();
+      expect(r.ticket.quantity).toBe(3);
+      expect(gateway.emitSeatUpdate).not.toHaveBeenCalled();
+    });
+
+    it('adds the ticket back in SQL, not from the stale count it read', async () => {
+      const r = held();
+      const { service, queryRunner } = setup({ findOne: r });
+      await service.cancelReservation(1, { userId: 7 });
+      expect(queryRunner.manager.increment).toHaveBeenCalledWith(
+        Ticket,
+        { id: 10 },
+        'quantity',
+        1,
+      );
       expect(queryRunner.manager.save).not.toHaveBeenCalled();
     });
 

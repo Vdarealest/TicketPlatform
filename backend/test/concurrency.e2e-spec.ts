@@ -218,4 +218,133 @@ describe('Booking under concurrency (e2e)', () => {
     expect(await quantityOf(ticketId)).toBe(10 - sold);
     expect(await quantityOf(ticketId)).toBeGreaterThanOrEqual(0);
   });
+  it('buyers cancelling while others buy: stock stays exact', async () => {
+    const ticketId = await addTier('Race cancel', 20, 'GENERAL');
+    // 10 buyers hold one ticket each.
+    const first = await race(10, (i) => holdStanding(ticketId, 1, i));
+    const holds = first.map((r) => ({
+      id: r.body.reservationIds![0],
+      token: (r.body as { guestToken?: string }).guestToken,
+    }));
+
+    // All 10 cancel while 10 new buyers grab tickets.
+    await Promise.all([
+      ...holds.map((h) =>
+        api()
+          .post(`/reservations/${h.id}/cancel`)
+          .send({ guestToken: h.token }),
+      ),
+      ...Array.from({ length: 10 }, (_, i) =>
+        holdStanding(ticketId, 1, 100 + i),
+      ),
+    ]);
+
+    // Whatever the interleaving: left = 20 - live holds.
+    const live = await holdsOn(ticketId);
+    expect(live).toBe(10);
+    expect(await quantityOf(ticketId)).toBe(20 - live);
+  });
+
+  it('a hold whose expiry job was lost is released by the sweeper', async () => {
+    const { ReservationExpirationProcessor } =
+      require('../src/reservations/processors/reservation-expiration.processor') as typeof import('../src/reservations/processors/reservation-expiration.processor');
+    const ticketId = await addTier('Lost job', 3, 'SEATED');
+    const [seat] = await addSeats(ticketId, 3);
+    const hold = await holdSeats(ticketId, [seat], 0);
+    const id = hold.body.reservationIds![0];
+    expect(await quantityOf(ticketId)).toBe(2);
+
+    // As if Redis lost the job and the hold ran out a while ago.
+    await db.query(
+      `UPDATE reservation SET "expiresAt" = now() - interval '5 minutes' WHERE id = $1`,
+      [id],
+    );
+    await app.get(ReservationExpirationProcessor).sweep();
+
+    const [r] = await db.query(`SELECT status FROM reservation WHERE id = $1`, [
+      id,
+    ]);
+    expect(r.status).toBe('EXPIRED');
+    const [s] = await db.query(`SELECT status FROM seat WHERE id = $1`, [seat]);
+    expect(s.status).toBe('AVAILABLE');
+    expect(await quantityOf(ticketId)).toBe(3);
+  });
+  describe('admin editing tiers that already sold', () => {
+    let admin: { Authorization: string };
+
+    beforeAll(async () => {
+      const { JwtService } =
+        require('@nestjs/jwt') as typeof import('@nestjs/jwt');
+      const mail = `race-admin-${Date.now()}@example.com`;
+      const [u] = await db.query(
+        `INSERT INTO "user" (email, role) VALUES ($1, 'ADMIN') RETURNING id`,
+        [mail],
+      );
+      admin = {
+        Authorization: `Bearer ${app.get(JwtService).sign({ sub: u.id, email: mail })}`,
+      };
+    });
+
+    it('the quantity is the tier total: held tickets are counted, not lost', async () => {
+      const ticketId = await addTier('Admin GA', 10, 'GENERAL');
+      await race(3, (i) => holdStanding(ticketId, 1, i)); // 7 left
+
+      const ev = await api()
+        .get(`/admin/events/${eventId}`)
+        .set(admin)
+        .expect(200);
+      const tier = ev.body.tickets.find(
+        (t: { id: number }) => t.id === ticketId,
+      );
+      expect(tier).toMatchObject({ quantity: 7, taken: 3 });
+
+      // Raise the total to 12: 12 - 3 held = 9 left.
+      await api()
+        .put(`/admin/tickets/${ticketId}`)
+        .set(admin)
+        .send({ quantity: 12 })
+        .expect(200);
+      expect(await quantityOf(ticketId)).toBe(9);
+
+      // Below what is held: refused, nothing changes.
+      await api()
+        .put(`/admin/tickets/${ticketId}`)
+        .set(admin)
+        .send({ quantity: 2 })
+        .expect(400);
+      expect(await quantityOf(ticketId)).toBe(9);
+    });
+
+    it('editing a seated tier with sales keeps its seats and counts right', async () => {
+      const ticketId = await addTier('Admin seats', 6, 'SEATED');
+      const seats = await addSeats(ticketId, 6);
+      await holdSeats(ticketId, [seats[0], seats[1]], 0); // 4 left
+
+      // Same total, as the form now sends it: nothing is removed.
+      await api()
+        .put(`/admin/tickets/${ticketId}`)
+        .set(admin)
+        .send({ quantity: 6, price: 120000 })
+        .expect(200);
+      const [{ n }] = await db.query(
+        `SELECT count(*) AS n FROM seat WHERE "ticketId" = $1`,
+        [ticketId],
+      );
+      expect(Number(n)).toBe(6);
+      expect(await quantityOf(ticketId)).toBe(4);
+    });
+
+    it('refuses to delete a tier or event with tickets held or sold', async () => {
+      const ticketId = await addTier('Admin delete', 5, 'GENERAL');
+      await holdStanding(ticketId, 1, 0);
+
+      const res = await api()
+        .delete(`/admin/tickets/${ticketId}`)
+        .set(admin)
+        .expect(400);
+      expect(JSON.stringify(res.body.message)).toContain('bản nháp');
+      await api().delete(`/admin/events/${eventId}`).set(admin).expect(400);
+      expect(await holdsOn(ticketId)).toBe(1);
+    });
+  });
 });

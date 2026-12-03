@@ -13,6 +13,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import * as crypto from 'crypto';
 
+import { releaseHold } from './hold-release';
 import { Reservation } from './entities/reservation.entity';
 import { Ticket } from '../tickets/entities/ticket.entity';
 import { Seat } from '../tickets/entities/seat.entity';
@@ -360,32 +361,32 @@ export class ReservationsService {
         return { message: 'Reservation already processed', reservation: rest };
       }
 
-      reservation.status = 'EXPIRED';
-      await queryRunner.manager.save(reservation);
+      const released = await releaseHold(queryRunner.manager, reservation);
+      await queryRunner.commitTransaction();
 
-      reservation.ticket.quantity += 1;
-      await queryRunner.manager.save(reservation.ticket);
-
+      if (!released) {
+        // A payment or the expiry job got there first.
+        const { user, guestToken, ...rest } = reservation;
+        return { message: 'Reservation already processed', reservation: rest };
+      }
+      const eventId = String(released.eventId ?? '');
       this.ticketGateway.emitTicketUpdate(
-        String(reservation.ticket.event?.id ?? ''),
-        reservation.ticket.id,
-        reservation.ticket.quantity,
+        eventId,
+        released.ticketId,
+        released.quantity,
       );
-
-      if (reservation.seat) {
-        reservation.seat.status = 'AVAILABLE';
-        await queryRunner.manager.save(reservation.seat);
-
+      if (released.seatId) {
         this.ticketGateway.emitSeatUpdate(
-          String(reservation.ticket.event?.id ?? ''),
-          reservation.ticket.id,
-          reservation.seat.id,
-          reservation.seat.status,
+          eventId,
+          released.ticketId,
+          released.seatId,
+          'AVAILABLE',
         );
       }
 
-      await queryRunner.commitTransaction();
-
+      reservation.status = 'EXPIRED';
+      if (reservation.seat) reservation.seat.status = 'AVAILABLE';
+      reservation.ticket.quantity = released.quantity;
       const { user, guestToken, ...rest } = reservation;
       return { message: 'Reservation cancelled', reservation: rest };
     } catch (error) {
