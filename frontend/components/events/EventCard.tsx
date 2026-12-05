@@ -28,6 +28,8 @@ export default function EventCard({ event }: EventCardProps) {
 
   const category = translateCategory(event.category || event.type, lang) || t.event;
   const status = effectiveSaleStatus(event);
+  // On sale by date, but the list says nothing is left: same verdict as the event page.
+  const soldOut = status === 'ON_SALE' && event.ticketsLeft === false;
 
   const minPrice = Array.isArray(event.tickets) && event.tickets.length > 0
     ? Math.min(...event.tickets.map((t: { price: number }) => t.price))
@@ -73,7 +75,10 @@ export default function EventCard({ event }: EventCardProps) {
           {status === 'ENDED' && (
             <span className="ec2-status ec2-status--ended">{lang === 'en' ? 'Ended' : 'Đã kết thúc'}</span>
           )}
-          {status === 'ON_SALE' && (
+          {soldOut && (
+            <span className="ec2-status ec2-status--ended">{t.edp_sold_out}</span>
+          )}
+          {status === 'ON_SALE' && !soldOut && (
             <span className="ec2-status ec2-status--onsale">{lang === 'en' ? 'Tickets available' : 'Còn vé'}</span>
           )}
         </div>

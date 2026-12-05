@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 
 import { Event } from './entities/event.entity';
 import { Review } from '../reviews/entities/review.entity';
+import { Venue } from '../venues/venue.entity';
 import { FOLD_FROM, FOLD_TO, foldSql, searchWords } from './search-text';
 
 export interface EventFilters {
@@ -18,6 +19,9 @@ export interface EventFilters {
   /** upcoming (default): not over yet, for sale. past: over, with ratings. */
   when?: 'upcoming' | 'past';
 }
+
+/** An upcoming event as listed: can anything still be bought? */
+export type ListedEvent = Event & { ticketsLeft: boolean };
 
 /** A past event as listed: the event plus its approved reviews' summary. */
 export type PastEvent = Event & {
@@ -48,9 +52,9 @@ export class EventsService {
       .addOrderBy('event.startTime', 'ASC')
       .take(limit)
       .getMany();
-    if (featured.length) return featured;
+    if (featured.length) return this.withTicketsLeft(featured);
 
-    return this.eventRepository
+    const soonest = await this.eventRepository
       .createQueryBuilder('event')
       .leftJoinAndSelect('event.tickets', 'ticket')
       .where('event.startTime >= :now', { now: new Date() })
@@ -58,6 +62,7 @@ export class EventsService {
       .orderBy('event.startTime', 'ASC')
       .take(limit)
       .getMany();
+    return this.withTicketsLeft(soonest);
   }
 
   async findAll(filters: EventFilters = {}) {
@@ -160,7 +165,72 @@ export class EventsService {
       );
     }
 
-    return past ? this.withRatings(events) : events;
+    return past ? this.withRatings(events) : this.withTicketsLeft(events);
+  }
+
+  /**
+   * Whether each event still has something to buy, by the same rule as the
+   * event page (frontend lib/ticketAvailability.ts): a standing ticket counts
+   * its quantity; a seated one its AVAILABLE seats, and only if seats exist
+   * and its tier owns a section of the drawn map (the event's, else its
+   * venue's). Without this a card said "on sale" for a sold-out event.
+   */
+  private async withTicketsLeft(events: Event[]): Promise<ListedEvent[]> {
+    if (!events.length) return [];
+    const seated = events
+      .flatMap((e) => e.tickets ?? [])
+      .filter((t) => t.seating !== 'GENERAL')
+      .map((t) => t.id);
+    const seatRows: { ticketId: number; total: string; available: string }[] =
+      seated.length
+        ? await this.eventRepository.manager.query(
+            `SELECT "ticketId", COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE status = 'AVAILABLE') AS available
+               FROM seat WHERE "ticketId" = ANY($1) GROUP BY "ticketId"`,
+            [seated],
+          )
+        : [];
+    const seats = new Map(
+      seatRows.map((r) => [
+        Number(r.ticketId),
+        { total: Number(r.total), available: Number(r.available) },
+      ]),
+    );
+
+    const venueIds = [
+      ...new Set(
+        events
+          .filter((e) => !e.seatLayout?.sections?.length && e.venueId)
+          .map((e) => e.venueId as number),
+      ),
+    ];
+    const venues = venueIds.length
+      ? await this.eventRepository.manager
+          .getRepository(Venue)
+          .createQueryBuilder('venue')
+          .select(['venue.id', 'venue.layout'])
+          .where('venue.id IN (:...venueIds)', { venueIds })
+          .getMany()
+      : [];
+    const venueLayout = new Map(venues.map((v) => [v.id, v.layout]));
+
+    return events.map((e) => {
+      const sections = e.seatLayout?.sections?.length
+        ? e.seatLayout.sections
+        : e.venueId
+          ? venueLayout.get(e.venueId)?.sections
+          : undefined;
+      const mapped = sections?.length
+        ? new Set(sections.map((s) => s.ticketId).filter((id) => id != null))
+        : null;
+      const ticketsLeft = (e.tickets ?? []).some((t) => {
+        if (t.seating === 'GENERAL') return t.quantity > 0;
+        const count = seats.get(t.id);
+        const onMap = mapped ? mapped.has(t.id) : true;
+        return !!count && count.total > 0 && onMap && count.available > 0;
+      });
+      return Object.assign(e, { ticketsLeft });
+    });
   }
 
   /** Adds each event's approved-review average (1 decimal) and count. */

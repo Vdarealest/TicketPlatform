@@ -77,6 +77,8 @@ export type EventSummary = EventDetail & {
   /** Past-events tab only: approved reviews' average (null: none yet) and count. */
   reviewAvg?: number | null;
   reviewCount?: number;
+  /** Upcoming lists only: false when nothing can be bought (sold out or no seats released). */
+  ticketsLeft?: boolean;
 };
 
 export interface EventDetail {
