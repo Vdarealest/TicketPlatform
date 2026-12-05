@@ -72,7 +72,12 @@ export interface SeatLayout {
 
 // List endpoints return the same shape; `type` is a legacy field some rows
 // still carry instead of `category`.
-export type EventSummary = EventDetail & { type?: string };
+export type EventSummary = EventDetail & {
+  type?: string;
+  /** Past-events tab only: approved reviews' average (null: none yet) and count. */
+  reviewAvg?: number | null;
+  reviewCount?: number;
+};
 
 export interface EventDetail {
   id: number;

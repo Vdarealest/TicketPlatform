@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { Event } from './entities/event.entity';
+import { Review } from '../reviews/entities/review.entity';
 import { FOLD_FROM, FOLD_TO, foldSql, searchWords } from './search-text';
 
 export interface EventFilters {
@@ -14,7 +15,15 @@ export interface EventFilters {
   minPrice?: number;
   maxPrice?: number;
   sort?: 'soonest' | 'latest' | 'priceAsc' | 'priceDesc';
+  /** upcoming (default): not over yet, for sale. past: over, with ratings. */
+  when?: 'upcoming' | 'past';
 }
+
+/** A past event as listed: the event plus its approved reviews' summary. */
+export type PastEvent = Event & {
+  reviewAvg: number | null;
+  reviewCount: number;
+};
 
 @Injectable()
 export class EventsService {
@@ -56,11 +65,14 @@ export class EventsService {
       .createQueryBuilder('event')
       .leftJoinAndSelect('event.tickets', 'ticket')
       // Hide drafts from the public listing.
-      .where("event.status != 'DRAFT'")
-      // Finished events are not for sale, so they are not listed either.
-      // Their page still opens by link: buyers reach it from "My tickets"
-      // to review it, and old shared links keep working.
-      .andWhere('event.endTime >= :now', { now: new Date() });
+      .where("event.status != 'DRAFT'");
+    // Upcoming: what is still for sale. Past: finished events, listed on
+    // their own tab so their reviews can be read (buyers write them from
+    // "My tickets" once the event is over).
+    const past = filters.when === 'past';
+    qb.andWhere(past ? 'event.endTime < :now' : 'event.endTime >= :now', {
+      now: new Date(),
+    });
 
     // Every word must appear in the title, the location or the venue's name,
     // ignoring accents and case: "cau dat da lat" finds "Cầu Đất … Đà Lạt".
@@ -148,16 +160,44 @@ export class EventsService {
       );
     }
 
-    return events;
+    return past ? this.withRatings(events) : events;
   }
 
-  async getCategories(): Promise<string[]> {
+  /** Adds each event's approved-review average (1 decimal) and count. */
+  private async withRatings(events: Event[]): Promise<PastEvent[]> {
+    if (!events.length) return [];
+    const rows = await this.eventRepository.manager
+      .getRepository(Review)
+      .createQueryBuilder('review')
+      .select('"review"."eventId"', 'eventId')
+      .addSelect('AVG(review.rating)', 'avg')
+      .addSelect('COUNT(*)', 'count')
+      .where("review.status = 'APPROVED'")
+      .andWhere('"review"."eventId" IN (:...ids)', {
+        ids: events.map((e) => e.id),
+      })
+      .groupBy('"review"."eventId"')
+      .getRawMany<{ eventId: number; avg: string; count: string }>();
+    const byEvent = new Map(rows.map((r) => [Number(r.eventId), r]));
+    return events.map((e) => {
+      const r = byEvent.get(e.id);
+      return Object.assign(e, {
+        reviewAvg: r ? Math.round(Number(r.avg) * 10) / 10 : null,
+        reviewCount: r ? Number(r.count) : 0,
+      });
+    });
+  }
+
+  async getCategories(when?: 'upcoming' | 'past'): Promise<string[]> {
     const rows = await this.eventRepository
       .createQueryBuilder('event')
       .select('DISTINCT event.category', 'category')
       .where('event.category IS NOT NULL')
       .andWhere("event.status != 'DRAFT'")
-      .andWhere('event.endTime >= :now', { now: new Date() })
+      .andWhere(
+        when === 'past' ? 'event.endTime < :now' : 'event.endTime >= :now',
+        { now: new Date() },
+      )
       .orderBy('event.category', 'ASC')
       .getRawMany<{ category: string | null }>();
     return rows.map((r) => r.category).filter((c): c is string => !!c);

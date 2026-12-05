@@ -222,7 +222,12 @@ function TicketCard({ r, review, onReview }: {
 
       {/* main body */}
       <div className="tk-body">
-        <h2 className="tk-event-title">{eventTitle}</h2>
+        <h2 className="tk-event-title">
+          {r.ticket?.event?.id ? (
+            // The event page shows its details and, once it is over, everyone's reviews.
+            <Link href={`/events/${r.ticket.event.id}`} className="tk-event-link">{eventTitle}</Link>
+          ) : eventTitle}
+        </h2>
 
         <div className="tk-meta-row">
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">

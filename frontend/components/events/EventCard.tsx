@@ -33,6 +33,12 @@ export default function EventCard({ event }: EventCardProps) {
     ? Math.min(...event.tickets.map((t: { price: number }) => t.price))
     : null;
 
+  // Past-events tab: the rating replaces the price (nothing left to buy).
+  const showRating = status === 'ENDED' && event.reviewCount !== undefined;
+  const rating = event.reviewAvg != null
+    ? event.reviewAvg.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+    : null;
+
   const formattedPrice = minPrice !== null
     ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(minPrice)
     : null;
@@ -96,9 +102,17 @@ export default function EventCard({ event }: EventCardProps) {
             )}
           </div>
           <div className="ec2-footer">
-            <span className="ec2-price">
-              {formattedPrice ? <>{t.events_from} <strong>{formattedPrice}</strong></> : ' '}
-            </span>
+            {showRating ? (
+              <span className="ec2-price">
+                {rating ? (
+                  <><strong className="ec2-rating">★ {rating}</strong> ({event.reviewCount} {t.edp_reviews_count})</>
+                ) : t.events_no_reviews}
+              </span>
+            ) : (
+              <span className="ec2-price">
+                {formattedPrice ? <>{t.events_from} <strong>{formattedPrice}</strong></> : ' '}
+              </span>
+            )}
             <span className="ec2-cta">{t.home_view_details}</span>
           </div>
         </div>

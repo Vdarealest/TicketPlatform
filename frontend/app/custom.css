@@ -704,6 +704,9 @@
   color: #111;
   font-weight: 700;
 }
+.ec2-price .ec2-rating {
+  color: #d97706;
+}
 
 .ec2-cta {
   flex-shrink: 0;
@@ -4319,6 +4322,16 @@ button.tsp-error__link {
   line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.tk-event-link {
+  color: inherit;
+  text-decoration: none;
+}
+.tk-event-link:hover,
+.tk-event-link:focus-visible {
+  color: #e02020;
+  text-decoration: underline;
 }
 
 .tk-meta-row {

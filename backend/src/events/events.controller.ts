@@ -16,6 +16,7 @@ export class EventsController {
     @Query('minPrice') minPrice?: string,
     @Query('maxPrice') maxPrice?: string,
     @Query('sort') sort?: string,
+    @Query('when') when?: string,
   ) {
     return this.eventsService.findAll({
       search,
@@ -26,12 +27,15 @@ export class EventsController {
       minPrice: minPrice !== undefined ? Number(minPrice) : undefined,
       maxPrice: maxPrice !== undefined ? Number(maxPrice) : undefined,
       sort: sort as EventFilters['sort'],
+      when: when === 'past' ? 'past' : 'upcoming',
     });
   }
 
   @Get('categories')
-  getCategories() {
-    return this.eventsService.getCategories();
+  getCategories(@Query('when') when?: string) {
+    return this.eventsService.getCategories(
+      when === 'past' ? 'past' : 'upcoming',
+    );
   }
 
   // Must stay above ':id' so "featured" isn't parsed as an event id.

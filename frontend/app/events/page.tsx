@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import api from '@/lib/api';
 import { useTranslation, translateCategory } from '@/lib/i18n';
 import type { EventSummary } from '@/lib/types';
@@ -18,7 +18,16 @@ interface Filters {
   sort: string;
 }
 
-const EMPTY_FILTERS: Filters = {
+// Upcoming: what is on sale. Past: finished events, kept so their reviews
+// can be read (the card shows the rating instead of a price).
+type Tab = 'upcoming' | 'past';
+const TABS: { key: Tab; tKey: 'events_tab_upcoming' | 'events_tab_past' }[] = [
+  { key: 'upcoming', tKey: 'events_tab_upcoming' },
+  { key: 'past', tKey: 'events_tab_past' },
+];
+const defaultSort = (tab: Tab) => (tab === 'past' ? 'latest' : 'soonest');
+
+const emptyFilters = (tab: Tab): Filters => ({
   search: '',
   category: '',
   location: '',
@@ -26,8 +35,8 @@ const EMPTY_FILTERS: Filters = {
   dateTo: '',
   minPrice: '',
   maxPrice: '',
-  sort: 'soonest',
-};
+  sort: defaultSort(tab),
+});
 
 const SORT_KEYS = [
   { value: 'soonest', key: 'events_sort_soonest' as const },
@@ -60,12 +69,16 @@ const labelStyle: React.CSSProperties = {
 
 function EventsContent() {
   const { t, lang } = useTranslation();
+  const router = useRouter();
   const searchParams = useSearchParams();
+  // The tab lives in the URL (?tab=past), so a shared link and the navbar
+  // "Events" link land on the right list (switching replaces, not pushes).
+  const tab: Tab = searchParams.get('tab') === 'past' ? 'past' : 'upcoming';
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<Filters>(() => ({
-    ...EMPTY_FILTERS,
+    ...emptyFilters(tab),
     search: searchParams.get('search') || '',
     category: searchParams.get('category') || '',
   }));
@@ -79,10 +92,30 @@ function EventsContent() {
     setFilters((f) => (f.search === s ? f : { ...f, search: s }));
   }, [searchParams]);
 
-  // Lấy danh sách thể loại một lần
+  // On a tab change keep the search words; the other filters (and the sort)
+  // belong to the other list.
+  const [filtersTab, setFiltersTab] = useState<Tab>(tab);
+  if (filtersTab !== tab) {
+    setFiltersTab(tab);
+    setFilters((f) => ({ ...emptyFilters(tab), search: f.search }));
+  }
+
+  // Thể loại của tab đang xem (sự kiện sắp diễn ra / đã diễn ra)
   useEffect(() => {
-    api.get('/events/categories').then((res) => setCategories(res.data)).catch(() => {});
-  }, []);
+    api
+      .get('/events/categories', { params: tab === 'past' ? { when: 'past' } : {} })
+      .then((res) => setCategories(res.data))
+      .catch(() => {});
+  }, [tab]);
+
+  const switchTab = (next: Tab) => {
+    if (next === tab) return;
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === 'past') params.set('tab', 'past');
+    else params.delete('tab');
+    const qs = params.toString();
+    router.replace(qs ? `/events?${qs}` : '/events', { scroll: false });
+  };
 
   // Debounce filters → gọi API
   useEffect(() => {
@@ -96,6 +129,7 @@ function EventsContent() {
       if (filters.minPrice) params.minPrice = filters.minPrice;
       if (filters.maxPrice) params.maxPrice = filters.maxPrice;
       if (filters.sort) params.sort = filters.sort;
+      if (tab === 'past') params.when = 'past';
 
       setLoading(true);
       api
@@ -106,7 +140,7 @@ function EventsContent() {
     }, 350);
 
     return () => clearTimeout(handler);
-  }, [filters]);
+  }, [filters, tab]);
 
   const set = (key: keyof Filters, value: string) =>
     setFilters((f) => ({ ...f, [key]: value }));
@@ -123,12 +157,30 @@ function EventsContent() {
   }, [filters]);
 
   const hasAnyFilter =
-    activeCount > 0 || filters.search.trim() !== '' || filters.sort !== 'soonest';
+    activeCount > 0 || filters.search.trim() !== '' || filters.sort !== defaultSort(tab);
+
+  const sortOptions =
+    tab === 'past' ? SORT_KEYS.filter((o) => o.value !== 'soonest') : SORT_KEYS;
 
   return (
     <div className="evp-root">
       <div className="evp-header">
         <h1 className="evp-title">{t.events_title}</h1>
+      </div>
+
+      <div className="mt-tabs" role="tablist" aria-label={t.events_title}>
+        {TABS.map((x) => (
+          <button
+            key={x.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === x.key}
+            className={`mt-tab${tab === x.key ? ' mt-tab--active' : ''}`}
+            onClick={() => switchTab(x.key)}
+          >
+            {t[x.tKey]}
+          </button>
+        ))}
       </div>
 
       {/* ── Thanh tìm kiếm & lọc ── */}
@@ -166,7 +218,7 @@ function EventsContent() {
             onChange={(e) => set('sort', e.target.value)}
             style={{ ...inputStyle, width: 'auto', minWidth: 150, flex: '0 0 auto', cursor: 'pointer' }}
           >
-            {SORT_KEYS.map((o) => (
+            {sortOptions.map((o) => (
               <option key={o.value} value={o.value}>{t[o.key]}</option>
             ))}
           </select>
@@ -278,7 +330,7 @@ function EventsContent() {
           <div style={{ marginTop: showAdvanced ? 14 : 12, display: 'flex', justifyContent: 'flex-end' }}>
             <button
               type="button"
-              onClick={() => setFilters(EMPTY_FILTERS)}
+              onClick={() => setFilters(emptyFilters(tab))}
               style={{
                 background: 'none', border: 'none', cursor: 'pointer',
                 color: '#CD3636', fontSize: 13, fontWeight: 600, padding: 0,
@@ -317,7 +369,7 @@ function EventsContent() {
           {hasAnyFilter && (
             <button
               type="button"
-              onClick={() => setFilters(EMPTY_FILTERS)}
+              onClick={() => setFilters(emptyFilters(tab))}
               style={{
                 marginTop: 6, padding: '8px 18px', borderRadius: 10, cursor: 'pointer',
                 border: '1.5px solid var(--border-input)', background: 'var(--surface-primary)', color: 'var(--text-secondary)',
